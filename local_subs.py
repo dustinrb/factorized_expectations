@@ -1,0 +1,149 @@
+import numpy as np
+from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
+from scipy import linalg as LA
+import ffsim
+
+def extract_hamiltonian(mf_as):
+  h0e = mf_as.mol.energy_nuc()
+  h1e = mf_as.get_hcore()
+  h2e = ao2mo.restore(1,mf_as._eri,h1e.shape[0])
+  norb = h1e.shape[0]
+  nele = ((mf_as.mol.nelectron+mf_as.mol.spin)//2,(mf_as.mol.nelectron-mf_as.mol.spin)//2)
+  return {'h0e':h0e,'h1e':h1e,'h2e':h2e,'norb':norb,'nele':nele}
+
+def cholesky_eri(eri,maxfields,tol):
+    nbasis = eri.shape[0]
+    L      = np.zeros((nbasis**2,maxfields))
+    ng     = 0
+    eri    = eri.reshape((nbasis**2,nbasis**2))
+    Dmax   = np.diag(eri).copy()
+
+    while True:
+     nu_max = np.argmax(Dmax)
+     vmax   = Dmax[nu_max]
+     if(vmax<tol):
+      break
+     else:
+      L[:,ng]  = eri[:,nu_max]
+      if(ng>0): L[:,ng] -= np.dot(L[:,0:ng],(L.T)[0:ng,nu_max])
+      L[:,ng] /= np.sqrt(vmax)
+      for mu in range(nbasis**2): Dmax[mu] -= L[mu,ng]**2
+     ng+=1
+    return L[:,:ng].reshape((nbasis,nbasis,ng)),ng
+
+def cholesky_decomposition(H,maxfields,tol):
+    L,ng = cholesky_eri(H['h2e'],maxfields,tol)
+    H['h1e'] = H['h1e']-0.5*np.einsum('pqg,qrg->pr',L,L)
+    H['h2e'] = L
+    H['ng']  = ng
+    H['eta'] = LA.eigh(H['h1e'])[0]
+    H['U0']  = LA.eigh(H['h1e'])[1]
+    H['xi']  = []
+    H['Ug']  = []
+    for g in range(ng):
+        H['xi'].append(LA.eigh(H['h2e'][:,:,g])[0])
+        H['Ug'].append(LA.eigh(H['h2e'][:,:,g])[1])
+    return H
+
+def recompute_hf_energy(H,mf_as,mcd):
+    if(mcd):
+       r  = mf_as.make_rdm1()/2.0
+       U0 = H['U0']
+       r0 = np.dot(U0.T,np.dot(r,U0))
+       E  = H['h0e'] + 2.0*np.einsum('p,pp->',H['eta'],r0)
+       for xg,Ug in zip(H['xi'],H['Ug']):
+           rg = np.dot(Ug.T,np.dot(r,Ug))
+           jg = np.eye(H['norb'])-rg
+           E += 0.5*(4*np.einsum('p,q,pp,qq->',xg,xg,rg,rg)+2*np.einsum('p,q,pq,qp->',xg,xg,rg,jg))
+       return E
+    else:
+       r = mf_as.make_rdm1()/2.0
+       j = np.eye(H['norb'])-r
+       w = np.einsum('prg,qsg->prqs',H['h2e'],H['h2e'])
+       E = H['h0e'] + 2.0*np.einsum('pr,pr->',H['h1e'],r) + 0.5*(4*np.einsum('prqs,pr,qs->',w,r,r)+2*np.einsum('prqs,ps,qr->',w,r,j))
+       print("0b contribution ",H['h0e'])
+       print("1b contribution ",2.0*np.einsum('pr,pr->',H['h1e'],r))
+       print("2b contribution ",0.5*(4*np.einsum('prqs,pr,qs->',w,r,r)+2*np.einsum('prqs,ps,qr->',w,r,j)))
+       return E
+
+def one_norm(v):
+    return sum(np.abs(v))
+
+def optimal_shot_allocation(H,target_precision=None,target_samples=None):
+    w     = np.zeros(H['ng']+1)
+    w[0]  =  2.0*one_norm(H['eta'])
+    w[1:] = [2.0*one_norm(H['xi'][g])**2 for g in range(H['ng'])]
+    wtot  = sum(w)
+    if(target_precision is not None):
+      Stot  = wtot**2/target_precision**2
+      S     = w*Stot/wtot
+      return S, {'n_terms':len(w), 'total_shots':Stot, 'precision':target_precision, 'total_time [h] ':Stot*1e-6/3600.0}
+    if(target_samples is not None):
+      S     = w*target_samples/wtot
+      prec  = wtot/np.sqrt(target_samples)
+      return S, {'n_terms':len(w), 'total_shots':target_samples, 'precision':prec, 'total_time [h] ':target_samples*1e-6/3600.0}
+
+def make_circuit(orbital_rotation, norb, nela):
+  occupied_orbitals = (list(range(nela)),list(range(nela)))
+  from qiskit.circuit import QuantumCircuit, QuantumRegister
+  qubits  = QuantumRegister(2 * norb, name="q")
+  circuit = QuantumCircuit(qubits)
+  circuit.append(ffsim.qiskit.PrepareSlaterDeterminantJW(norb, occupied_orbitals, orbital_rotation=orbital_rotation),qubits)
+  return circuit
+
+def dump_circuit(num_qubits, circuit, filename):
+  from qiskit.providers.fake_provider import GenericBackendV2
+  from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
+  backend = GenericBackendV2(num_qubits, basis_gates=["cp", "xx_plus_yy", "p", "x", "u"])
+  pass_manager = generate_preset_pass_manager(optimization_level=1, backend=backend)
+  pass_manager.pre_init = ffsim.qiskit.PRE_INIT
+  transpiled = pass_manager.run(circuit)
+  print(transpiled.count_ops())
+  with open(filename, 'wb') as fd:
+    qpy.dump(transpiled, fd)
+
+def mask(v):
+    return np.array(list(v)) == '1'
+
+def sample(H, S, C, rng=np.random.default_rng(1924)):
+  from ffsim.states.bitstring import BitstringType
+  bitstring_type = BitstringType.STRING
+  norb = H['norb']
+  nela = H['nele'][0]
+  or_list = [H['U0']]+H['Ug']
+  or_list = [np.dot(LA.inv(R),C) for R in or_list]
+  #or_list = [np.dot(R,C) for R in or_list]
+  #or_list = [LA.inv(np.dot(LA.inv(R),C)) for R in or_list]
+  qc_list = [make_circuit(R, norb, nela) for R in or_list]
+  dm_list = [np.einsum('pi,ri->pr',R[:,:nela],R[:,:nela]) for R in or_list]
+  for i in range(len(dm_list)):
+      dm_i = dm_list[i]
+      # avoid underflow
+      dm_i += 1e-14*np.eye(norb)
+      dm_list[i] = dm_i
+  samples_a = [ffsim.sample_slater_determinant(dm, norb, nela, shots=max(int(Si)+1,10), bitstring_type=bitstring_type, seed=rng) for (dm,Si) in zip(dm_list,S)]
+  samples_b = [ffsim.sample_slater_determinant(dm, norb, nela, shots=max(int(Si)+1,10), bitstring_type=bitstring_type, seed=rng) for (dm,Si) in zip(dm_list,S)]
+  samples   = [[sa+sb for (sa,sb) in zip(samples_a[i],samples_b[i])] for i in range(len(samples_a))]
+  terms     = np.zeros((len(samples),2))
+  eta = H['eta']
+  xi  = H['xi']
+  for k in range(len(samples)):
+      bts = [(np.frombuffer(s.encode(), dtype=np.uint8) - ord('0')).astype(float) for s in samples[k]]
+      if(k==0): vec = eta
+      else:     vec = xi[k-1]
+      term_samples = [sum(vec*si[:norb][::-1])+sum(vec*si[norb:][::-1]) for si in bts] #samples[k]]
+      term_samples = np.asarray(term_samples)
+      if(k!=0): term_samples = term_samples**2
+      terms[k,:] = np.mean(term_samples),np.std(term_samples)**2/(len(samples[k])-1)
+  E = np.zeros(2)
+  E[0] = H['h0e']
+  print("0b contribution ",H['h0e'])
+  for k in range(len(samples)):
+      if(k==0): pref=1.0
+      else:     pref=0.5
+      E[0] += pref*terms[k,0]
+      E[1] += pref*pref*terms[k,1]
+      if(k==0): print("1b contribution %.12f +/- %.12f "%(terms[k,0],np.sqrt(terms[k,1]))) #",terms[k,:])
+  E[1] = np.sqrt(E[1])
+  print("Energy estimate %.12f +/- %.12f "%(E[0],E[1]))
+  return qc_list, samples, terms, E
