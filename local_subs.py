@@ -1,8 +1,10 @@
+from typing import Literal
 import numpy as np
 from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
 from scipy import linalg as LA
 import ffsim
-
+from ffsim.states.bitstring import BitstringType
+from qiskit.primitives import BitArray
 
 def extract_hamiltonian(mf_as):
     h0e = mf_as.mol.energy_nuc()
@@ -159,18 +161,9 @@ def dump_circuit(num_qubits, circuit, filename):
 def mask(v):
     return np.array(list(v)) == "1"
 
-
-def sample(H, S, C, rng=np.random.default_rng(1924)):
-    from ffsim.states.bitstring import BitstringType
-
-    bitstring_type = BitstringType.STRING
-    norb = H["norb"]
-    nela = H["nele"][0]
-    or_list = [H["U0"]] + H["Ug"]
-    or_list = [np.dot(LA.inv(R), C) for R in or_list]
-    # or_list = [np.dot(R,C) for R in or_list]
-    # or_list = [LA.inv(np.dot(LA.inv(R),C)) for R in or_list]
-    qc_list = [make_circuit(R, norb, nela) for R in or_list]
+def sample_dm(norb, nela, or_list, S, bitstring_type = BitstringType.STRING, rng=None
+) -> list[list[str]]:
+    """Sample from reconstructed density matrices"""
     dm_list = [np.einsum("pi,ri->pr", R[:, :nela], R[:, :nela]) for R in or_list]
     for i in range(len(dm_list)):
         dm_i = dm_list[i]
@@ -203,6 +196,76 @@ def sample(H, S, C, rng=np.random.default_rng(1924)):
         [sa + sb for (sa, sb) in zip(samples_a[i], samples_b[i])]
         for i in range(len(samples_a))
     ]
+
+    return samples
+
+def sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False) -> list[list[str]]:
+    ...
+    sampler = ffsim.qiskit.FfsimSampler(
+        norb=norb,
+        nelec=(nela, nela), # Does not work for open shell calcs
+        global_depolarizing=global_depolarizing,
+        seed=rng
+    )
+
+    qc_list = [make_circuit(norb, nela, orbital_rotation=R) for R in or_list]
+
+    samples = []
+
+    for rot, n_shots in zip(qc_list, S):
+        rot.measure_all()
+        # alpha
+        job = sampler.run([rot], shots=max(int(n_shots) + 1, 10))
+        bitstrings: BitArray = job.result()[0].data.meas
+
+        # Do postselection
+        if do_postselect:
+            bools = bitstrings.to_bool_array()
+            alpha_post = np.sum(bools[:,0:norb], axis=1) == nela
+            beta_post = np.sum(bools[:,norb:norb*2], axis=1) == nela
+            post_selection = alpha_post == beta_post
+            bitstrings = BitArray.from_bool_array(bools[post_selection, :])
+
+        samples.append(bitstrings.get_bitstrings())
+
+    return samples
+
+def sample(
+    H,
+    S,
+    C,
+    global_depolarizing: float =0.0,
+    sampler:Literal["density_matrix", "simulator"] = "simulator",
+    recovery_strategy=None,
+    rng=np.random.default_rng(1924)
+):
+
+    norb = H["norb"]
+    nela = H["nele"][0]
+    or_list = [H["U0"]] + H["Ug"]
+    or_list = [np.dot(LA.inv(R), C) for R in or_list]
+
+    # or_list = [np.dot(R,C) for R in or_list]
+    # or_list = [LA.inv(np.dot(LA.inv(R),C)) for R in or_list]
+
+    if sampler == "simulator":
+        samples = sample_simulator(
+            norb,
+            nela,
+            or_list,
+            S,
+            global_depolarizing=global_depolarizing,
+            do_postselect=recovery_strategy,
+            rng=rng
+        )
+    else:
+        # Sample via density matrices
+        if global_depolarizing != 0.0:
+            print("global_depolarizing != 0.0; using density matrix sampling so samples will be drawn from a noiseless distribution")
+        if recovery_strategy is not None:
+            print("Doing no recovery with with density matrix sampler.")
+        samples = sample_dm(norb, nela, or_list, S, rng=rng)
+
     terms = np.zeros((len(samples), 2))
     eta = H["eta"]
     xi = H["xi"]
@@ -227,7 +290,7 @@ def sample(H, S, C, rng=np.random.default_rng(1924)):
         )
     E = np.zeros(2)
     E[0] = H["h0e"]
-    print("0b contribution ", H["h0e"])
+    # print("0b contribution ", H["h0e"])
     for k in range(len(samples)):
         if k == 0:
             pref = 1.0
@@ -236,9 +299,10 @@ def sample(H, S, C, rng=np.random.default_rng(1924)):
         E[0] += pref * terms[k, 0]
         E[1] += pref * pref * terms[k, 1]
         if k == 0:
-            print(
-                "1b contribution %.12f +/- %.12f " % (terms[k, 0], np.sqrt(terms[k, 1]))
-            )  # ",terms[k,:])
+            pass
+            # print(
+            #     "1b contribution %.12f +/- %.12f " % (terms[k, 0], np.sqrt(terms[k, 1]))
+            # )  # ",terms[k,:])
     E[1] = np.sqrt(E[1])
-    print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
-    return qc_list, samples, terms, E
+    # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
+    return samples, terms, E
