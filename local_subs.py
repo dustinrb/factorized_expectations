@@ -223,7 +223,7 @@ def sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=None, 
             bools = bitstrings.to_bool_array()
             alpha_post = np.sum(bools[:,0:norb], axis=1) == nela
             beta_post = np.sum(bools[:,norb:norb*2], axis=1) == nela
-            post_selection = alpha_post == beta_post
+            post_selection = alpha_post & beta_post
             bitstrings = BitArray.from_bool_array(bools[post_selection, :])
 
         samples.append(bitstrings.get_bitstrings())

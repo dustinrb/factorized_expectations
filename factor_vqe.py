@@ -58,7 +58,7 @@ postselect = [True, False]
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
-print("samples", "post", "k", "E", "E_std", sep=",")
+print("samples", "post", "k", "actual_samples", "E", "E_std", sep=",")
 
 for (post, k) in product(postselect, k_vals):
 
@@ -71,4 +71,5 @@ for (post, k) in product(postselect, k_vals):
         global_depolarizing=k,
         recovery_strategy=post
     )
-    print(n_samples, post, k, energy_estimate[0], energy_estimate[1], sep=",")
+    actual_samples = sum(map(len, samples))
+    print(n_samples, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",")
