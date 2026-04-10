@@ -70,6 +70,13 @@ begin
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
 	axislegend(ax, position=:lt)
 
+    # Yet again, but with configuration recovery
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="recovery")
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	axislegend(ax, position=:lt)
+
 	ax.xlabel = "k"
 	ax.ylabel = "E (Eh)"
 	fig
@@ -94,6 +101,13 @@ begin
 	sort!(_d_e, [:k])
 	scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true", color=Makie.wong_colors()[2])
 	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[2])
+	axislegend(ax_e, position=:lt)
+
+	# Yet again, but with configuration recovery
+	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	sort!(_d_e, [:k])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="recovery", color=Makie.wong_colors()[4])
+	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[4])
 	axislegend(ax_e, position=:lt)
 
 	# _d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
@@ -122,6 +136,10 @@ begin
 
 	sort!(_d_shots, [:k])
 	scatterlines!(ax_shots, _d_shots.k, (1.0 .- _d_shots.k) .* _d_shots.samples, label="noise_free")
+
+	_d_shots = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	sort!(_d_shots, [:k])
+	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="recovery", color=Makie.wong_colors()[4])
 	
 	axislegend(ax_shots, position=:lb)
 
@@ -169,7 +187,7 @@ begin
 		ylabel="occupancy",
 		xlabel="orb. idx."
 	)
-	ax_o.title = "Rotation $(ROTATION)"
+	ax_o.title = "Rotation $(ROTATION): $(SAMPLER)"
 	ylims!(ax_o, [0, 1])
 
 	if SAMPLER == "simulator"

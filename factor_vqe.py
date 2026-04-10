@@ -6,11 +6,14 @@ from local_subs import (
     recompute_hf_energy,
     optimal_shot_allocation,
     sample,
+    calculate_energy
 )
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
+from qiskit.primitives import BitArray
 import ffsim
 import qiskit_addon_sqd.counts as sqd_counts
+import qiskit_addon_sqd.configuration_recovery as sqd_recovery
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -67,6 +70,7 @@ print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=","
 # Calculate the ideal distributions for each rotation
 norb = H["norb"]
 nele = H["nele"]
+H["occ_exact"] = []
 occ_file = open("avg_occs.csv", "w")
 base_occs = [list(range(nele[0])), list(range(nele[1]))]
 print("samples", "sampler", "post", "k", "actual_samples", "rotation",*[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
@@ -81,6 +85,8 @@ for i, R in enumerate([H["U0"]] + H["Ug"]):
 
     # Return only the real portion of the diagonal
     occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
+    # H["occ_exact"].append(np.flip(occs)) # Flip to put in qubit ordering. Save for later
+    H["occ_exact"].append(occs) # Flip to put in qubit ordering. Save for later
     print(0, "exact", False, 0, 0, i, *occs, sep=",", file=occ_file)
 
 
@@ -106,3 +112,49 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
         occs = bits.to_bool_array().sum(axis=0) / bits.num_shots
         occs = np.flip(occs)
         print(n_samples, sampler, post, k, actual_samples, i, *occs, sep=",", file=occ_file)
+
+    # Now, lets try again but with recovery configurations!
+    # Only if we don't do post selection. TODO: Break this out :)
+    if sampler != "simulator" or post:
+        continue
+
+    samples_recovered = []
+    for i, bits in enumerate(samples):
+        
+        bit_array, probs = sqd_counts.bit_array_to_arrays(bits)
+        rec_bits, rec_probs = sqd_recovery.recover_configurations(
+            bit_array,
+            probs,
+            (H["occ_exact"][i][:norb], H["occ_exact"][i][norb:]),
+            H["nele"][0],
+            H["nele"][1],
+        )
+
+        def bool_to_str(ba):
+            return "".join([str(int(b)) for b in ba])
+
+        # I'm feeling lazy. Lets do this and save a weighted rewrite for later
+        total = 1 / np.min(rec_probs)
+
+        assert np.all(np.sum(rec_bits[:, norb:], axis=1) == 5)
+        assert np.all(np.sum(rec_bits[:, :norb], axis=1)[:norb] == 5)
+
+        rec_bit_strs = [bool_to_str(bs) for bs in rec_bits]
+        rec_bit_counts = (rec_probs * total).astype(int)
+        _bits = BitArray.from_counts(
+            {b: c for b, c in zip(rec_bit_strs, rec_bit_counts)},
+            norb * 2
+        )
+        samples_recovered.append(_bits)
+
+    # TODO: Write a version of this which can accept weighted bitstrings
+    actual_samples = sum(map(lambda x: x.num_shots, samples_recovered))
+    terms_rec, E_rec = calculate_energy(H, H["norb"], samples_recovered)
+    print(n_samples, "recovery", post, k, actual_samples, E_rec[0], E_rec[1], sep=",", file=samples_file)
+
+    # NOTE: Copied from above. Make fn!!!
+    # Now let's analyze our average occs
+    for i, bits in enumerate(samples_recovered):
+        occs = bits.to_bool_array().sum(axis=0) / bits.num_shots
+        occs = np.flip(occs)
+        print(n_samples, "recovery", post, k, actual_samples, i, *occs, sep=",", file=occ_file)
