@@ -55,21 +55,25 @@ print("# circuites:", H["ng"] + 1)
 n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 postselect = [True, False]
+samplers = ["simulator", "valid_noise"]
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
-print("samples", "post", "k", "actual_samples", "E", "E_std", sep=",")
+print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=",")
 
-for (post, k) in product(postselect, k_vals):
+for (post, k, sampler) in product(postselect, k_vals, samplers):
+
+    if sampler == "valid_noise" and post:
+        continue
 
     samples, terms, energy_estimate = sample(
         H,
         S,
         mf_as.mo_coeff,
         # sampler="density_matrix"
-        sampler="simulator",
+        sampler=sampler,
         global_depolarizing=k,
         recovery_strategy=post
     )
     actual_samples = sum(map(len, samples))
-    print(n_samples, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",")
+    print(n_samples, sampler, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",")

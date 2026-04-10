@@ -1,10 +1,12 @@
 from typing import Literal
-import numpy as np
-from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
-from scipy import linalg as LA
+
 import ffsim
+import numpy as np
 from ffsim.states.bitstring import BitstringType
+from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
 from qiskit.primitives import BitArray
+from scipy import linalg as LA
+
 
 def extract_hamiltonian(mf_as):
     h0e = mf_as.mol.energy_nuc()
@@ -15,6 +17,7 @@ def extract_hamiltonian(mf_as):
         (mf_as.mol.nelectron + mf_as.mol.spin) // 2,
         (mf_as.mol.nelectron - mf_as.mol.spin) // 2,
     )
+    breakpoint()
     return {"h0e": h0e, "h1e": h1e, "h2e": h2e, "norb": norb, "nele": nele}
 
 
@@ -161,7 +164,9 @@ def dump_circuit(num_qubits, circuit, filename):
 def mask(v):
     return np.array(list(v)) == "1"
 
-def sample_dm(norb, nela, or_list, S, bitstring_type = BitstringType.STRING, rng=None
+
+def sample_dm(
+    norb, nela, or_list, S, bitstring_type=BitstringType.STRING, rng=None
 ) -> list[list[str]]:
     """Sample from reconstructed density matrices"""
     dm_list = [np.einsum("pi,ri->pr", R[:, :nela], R[:, :nela]) for R in or_list]
@@ -181,6 +186,8 @@ def sample_dm(norb, nela, or_list, S, bitstring_type = BitstringType.STRING, rng
         )
         for (dm, Si) in zip(dm_list, S)
     ]
+    # New syntax
+    # ffsim.sample_slater( norb, occupied_orbitals, orbital_rotation, shots=10_000, seed=rng )
     samples_b = [
         ffsim.sample_slater_determinant(
             dm,
@@ -199,13 +206,16 @@ def sample_dm(norb, nela, or_list, S, bitstring_type = BitstringType.STRING, rng
 
     return samples
 
-def sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False) -> list[list[str]]:
+
+def sample_simulator(
+    norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
+) -> list[list[str]]:
     ...
     sampler = ffsim.qiskit.FfsimSampler(
         norb=norb,
-        nelec=(nela, nela), # Does not work for open shell calcs
+        nelec=(nela, nela),  # Does not work for open shell calcs
         global_depolarizing=global_depolarizing,
-        seed=rng
+        seed=rng,
     )
 
     qc_list = [make_circuit(norb, nela, orbital_rotation=R) for R in or_list]
@@ -221,8 +231,8 @@ def sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=None, 
         # Do postselection
         if do_postselect:
             bools = bitstrings.to_bool_array()
-            alpha_post = np.sum(bools[:,0:norb], axis=1) == nela
-            beta_post = np.sum(bools[:,norb:norb*2], axis=1) == nela
+            alpha_post = np.sum(bools[:, 0:norb], axis=1) == nela
+            beta_post = np.sum(bools[:, norb : norb * 2], axis=1) == nela
             post_selection = alpha_post & beta_post
             bitstrings = BitArray.from_bool_array(bools[post_selection, :])
 
@@ -230,14 +240,61 @@ def sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=None, 
 
     return samples
 
+def _valid_random(n, norb, nela, rng=None):
+    choices = np.zeros(norb, dtype=bool)
+    choices[0:nela] = True
+    assert np.sum(choices) == nela
+
+    samples = np.zeros((n, norb), dtype=bool)
+    for i in range(samples.shape[0]):
+        samples[i, :] = np.random.choice(choices, size=norb, replace=False)
+    return samples
+
+def sample_valid(
+    norb,
+    nela,
+    or_list,
+    S,
+    rng=None,
+    global_depolarizing=0.0,
+) -> list[list[str]]:
+    if global_depolarizing == 1.0:
+        S_err = S
+        S_true = None
+    else:
+        S_err = global_depolarizing * S
+        S_true = (1.0 - global_depolarizing) * S
+
+    samples: list[list[str]] = []
+    if global_depolarizing != 0.0:
+        for Si in S_err:
+            Si = max(int(Si) + 1, 10)
+            samples_a = _valid_random(Si , norb, nela, rng=rng)
+            samples_b = _valid_random(Si, norb, nela, rng=rng)
+            # Round about way to make strings, but easier than coding it myself
+            bit_array = BitArray.from_bool_array(np.concatenate([samples_a, samples_b], axis=1))
+            samples.append(bit_array.get_bitstrings())
+    else:
+        for _ in S:
+            samples.append([])
+
+    if S_true is not None:
+        true_samples = sample_simulator(norb, nela, or_list, S_true, global_depolarizing=0.0, rng=rng, do_postselect=False)
+
+        for i in range(len(samples)):
+            samples[i] += true_samples[i]
+
+    return samples
+
+
 def sample(
     H,
     S,
     C,
-    global_depolarizing: float =0.0,
-    sampler:Literal["density_matrix", "simulator"] = "simulator",
+    global_depolarizing: float = 0.0,
+    sampler: Literal["density_matrix", "simulator", "valid_noise"] = "simulator",
     recovery_strategy=None,
-    rng=np.random.default_rng(1924)
+    rng=np.random.default_rng(1924),
 ):
 
     norb = H["norb"]
@@ -256,12 +313,23 @@ def sample(
             S,
             global_depolarizing=global_depolarizing,
             do_postselect=recovery_strategy,
-            rng=rng
+            rng=rng,
+        )
+    elif sampler == "valid_noise":
+        samples = sample_valid(
+            norb,
+            nela,
+            or_list,
+            S,
+            global_depolarizing=global_depolarizing,
+            rng=rng,
         )
     else:
         # Sample via density matrices
         if global_depolarizing != 0.0:
-            print("global_depolarizing != 0.0; using density matrix sampling so samples will be drawn from a noiseless distribution")
+            print(
+                "global_depolarizing != 0.0; using density matrix sampling so samples will be drawn from a noiseless distribution"
+            )
         if recovery_strategy is not None:
             print("Doing no recovery with with density matrix sampler.")
         samples = sample_dm(norb, nela, or_list, S, rng=rng)
@@ -269,6 +337,7 @@ def sample(
     terms = np.zeros((len(samples), 2))
     eta = H["eta"]
     xi = H["xi"]
+    breakpoint()
     for k in range(len(samples)):
         bts = [
             (np.frombuffer(s.encode(), dtype=np.uint8) - ord("0")).astype(float)

@@ -16,28 +16,43 @@ end
 df = DataFrame(CSV.File("noisey_samples.csv"))
 
 # ╔═╡ 4539c3cd-50e8-475f-89fc-fc8161e82cce
-ref_value = -74.9631463874886
+HF_ref_value = -74.9631463874886
+
+# ╔═╡ d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
+random_limit = -46.42290485895673
+
+# ╔═╡ 6dc1faae-25f1-4815-b0b0-07a2185181cc
+post_select_limit = -61.07135600088302 # Approximate!
 
 # ╔═╡ 7b50f45b-595b-4c7b-997d-c4f14987c6c8
-df[!, :error] = df.E .- ref_value
+df[!, :error] = df.E .- HF_ref_value
 
 # ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
 begin
 	fig = Figure()
 	ax = Axis(fig[1,1])
 
-	hlines!(ax, ref_value, linestyle=:dash, label="HF")
+	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF")
+	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
+	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
 	# Plot noisy data with fraction of depolarizing noise
-	_d = subset(df, :post => p -> p .== false)
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="postselect=false")
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
 
 	# Again, but with postselection
-	_d = subset(df, :post => p -> p .== true)
+	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="postselect=true")
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	axislegend(ax, position=:lt)
+
+	# Again, but with random symmetric bitstrings
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="valid_noise")
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
 	axislegend(ax, position=:lt)
 
@@ -48,23 +63,30 @@ end
 
 # ╔═╡ 2f73089c-615e-41d0-8971-356b1d393959
 begin
-	fig_e = Figure()
+	fig_e = Figure(size=(400,300))
 	ax_e = Axis(fig_e[1,1])
 
+	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
 	hlines!(ax_e, 0.0, linestyle=:dash, label="HF")
 
-	# Plot noisy data with fraction of depolarizing noise
-	_d_e = subset(df, :post => p -> p .== false)
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=false")
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d.E_std, whiskerwidth=8)
+	# # Plot noisy data with fraction of depolarizing noise
+	# _d_e = subset(df, :post => p -> p .== false)
+	# sort!(_d_e, [:k])
+	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=false")
+	# errorbars!(ax_e, _d_e.k, _d_e.error, _d.E_std, whiskerwidth=8)
 
 	# Again, but with postselection
-	_d_e = subset(df, :post => p -> p .== true)
+	_d_e = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true")
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8)
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true", color=Makie.wong_colors()[2])
+	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[2])
 	axislegend(ax_e, position=:lt)
+
+	# _d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
+	# sort!(_d_e, [:k])
+	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true")
+	# errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8)
+	# axislegend(ax_e, position=:lt)
 
 	ax_e.xlabel = "k"
 	ax_e.ylabel = "E - E_HF (Eh)"
@@ -78,17 +100,27 @@ begin
 
 	hlines!(ax_shots, 100000, linestyle=:dash, label="Target")
 
+	
 	# Again, but with postselection
 	_d_shots = subset(df, :post => p -> p .== true)
 	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="postselect=true")
+	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="samples_used")
+
+	sort!(_d_shots, [:k])
+	scatterlines!(ax_shots, _d_shots.k, (1.0 .- _d_shots.k) .* _d_shots.samples, label="noise_free")
 	
-	axislegend(ax_e, position=:lt)
+	axislegend(ax_shots, position=:lb)
 
 	ax_shots.xlabel = "k"
-	ax_shots.ylabel = "Actual Samples"
+	ax_shots.ylabel = "Samples"
 	fig_shots
 end
+
+# ╔═╡ b7f58b62-f45d-406d-8475-7e5fc39c7534
+Makie.wong_colors()[2]
+
+# ╔═╡ e4f03676-5c3e-40d3-b6b0-1962a3a527fb
+
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -1802,9 +1834,13 @@ version = "4.1.0+0"
 # ╠═776b7014-3381-11f1-b376-fb9c7fe677dd
 # ╠═9c51a794-c0cc-4142-b58a-93cede5a8dcc
 # ╠═4539c3cd-50e8-475f-89fc-fc8161e82cce
+# ╠═d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
+# ╠═6dc1faae-25f1-4815-b0b0-07a2185181cc
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═1eb6efa0-f857-44af-9c70-eaba774be770
 # ╠═2f73089c-615e-41d0-8971-356b1d393959
 # ╠═eeb26c55-281c-41ef-aae6-8e484572c8ab
+# ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
+# ╠═e4f03676-5c3e-40d3-b6b0-1962a3a527fb
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
