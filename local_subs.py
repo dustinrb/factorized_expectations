@@ -6,6 +6,7 @@ from ffsim.states.bitstring import BitstringType
 from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
 from qiskit.primitives import BitArray
 from scipy import linalg as LA
+import qiskit_addon_sqd as sqd
 
 
 def extract_hamiltonian(mf_as):
@@ -17,7 +18,6 @@ def extract_hamiltonian(mf_as):
         (mf_as.mol.nelectron + mf_as.mol.spin) // 2,
         (mf_as.mol.nelectron - mf_as.mol.spin) // 2,
     )
-    breakpoint()
     return {"h0e": h0e, "h1e": h1e, "h2e": h2e, "norb": norb, "nele": nele}
 
 
@@ -209,7 +209,7 @@ def sample_dm(
 
 def sample_simulator(
     norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
-) -> list[list[str]]:
+) -> list[BitArray]:
     ...
     sampler = ffsim.qiskit.FfsimSampler(
         norb=norb,
@@ -236,9 +236,10 @@ def sample_simulator(
             post_selection = alpha_post & beta_post
             bitstrings = BitArray.from_bool_array(bools[post_selection, :])
 
-        samples.append(bitstrings.get_bitstrings())
+        samples.append(bitstrings)
 
     return samples
+
 
 def _valid_random(n, norb, nela, rng=None):
     choices = np.zeros(norb, dtype=bool)
@@ -250,6 +251,7 @@ def _valid_random(n, norb, nela, rng=None):
         samples[i, :] = np.random.choice(choices, size=norb, replace=False)
     return samples
 
+
 def sample_valid(
     norb,
     nela,
@@ -257,7 +259,7 @@ def sample_valid(
     S,
     rng=None,
     global_depolarizing=0.0,
-) -> list[list[str]]:
+) -> list[BitArray]:
     if global_depolarizing == 1.0:
         S_err = S
         S_true = None
@@ -265,26 +267,129 @@ def sample_valid(
         S_err = global_depolarizing * S
         S_true = (1.0 - global_depolarizing) * S
 
-    samples: list[list[str]] = []
+    samples: list[BitArray] = []
     if global_depolarizing != 0.0:
         for Si in S_err:
             Si = max(int(Si) + 1, 10)
-            samples_a = _valid_random(Si , norb, nela, rng=rng)
+            samples_a = _valid_random(Si, norb, nela, rng=rng)
             samples_b = _valid_random(Si, norb, nela, rng=rng)
             # Round about way to make strings, but easier than coding it myself
-            bit_array = BitArray.from_bool_array(np.concatenate([samples_a, samples_b], axis=1))
-            samples.append(bit_array.get_bitstrings())
+            bit_array = BitArray.from_bool_array(
+                np.concatenate([samples_a, samples_b], axis=1)
+            )
+            samples.append(bit_array)
     else:
         for _ in S:
-            samples.append([])
+            samples.append(None)
 
     if S_true is not None:
-        true_samples = sample_simulator(norb, nela, or_list, S_true, global_depolarizing=0.0, rng=rng, do_postselect=False)
+        true_samples = sample_simulator(
+            norb,
+            nela,
+            or_list,
+            S_true,
+            global_depolarizing=0.0,
+            rng=rng,
+            do_postselect=False,
+        )
 
         for i in range(len(samples)):
-            samples[i] += true_samples[i]
+            if samples[i] is None:
+                samples[i] = true_samples[i]
+            else:
+                samples[i] = BitArray.concatenate_shots([samples[i], true_samples[i]])
 
     return samples
+
+
+def calculate_energy_ref(H, norb, samples: list[list[str]]):
+    """Sum samples and calculate the energy
+
+    This is the reference implementation provided by Mario
+    """
+    terms = np.zeros((len(samples), 2))
+    eta = H["eta"]
+    xi = H["xi"]
+    for k in range(len(samples)):
+        bts = [
+            (np.frombuffer(s.encode(), dtype=np.uint8) - ord("0")).astype(float)
+            for s in samples[k]
+        ]
+        if k == 0:
+            vec = eta
+        else:
+            vec = xi[k - 1]
+        term_samples = [
+            sum(vec * si[:norb][::-1]) + sum(vec * si[norb:][::-1]) for si in bts
+        ]  # samples[k]]
+        term_samples = np.asarray(term_samples)
+        if k != 0:
+            term_samples = term_samples**2
+        terms[k, :] = (
+            np.mean(term_samples),
+            np.std(term_samples) ** 2 / (len(samples[k]) - 1),
+        )
+    E = np.zeros(2)
+    E[0] = H["h0e"]
+    # print("0b contribution ", H["h0e"])
+    for k in range(len(samples)):
+        if k == 0:
+            pref = 1.0
+        else:
+            pref = 0.5
+        E[0] += pref * terms[k, 0]
+        E[1] += pref * pref * terms[k, 1]
+        if k == 0:
+            pass
+            # print(
+            #     "1b contribution %.12f +/- %.12f " % (terms[k, 0], np.sqrt(terms[k, 1]))
+            # )  # ",terms[k,:])
+    E[1] = np.sqrt(E[1])
+    # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
+    return terms, E
+
+
+def calculate_energy(H, norb, samples: list[BitArray]):
+    # Terms provide mean and STD of data
+    terms = np.zeros((len(samples), 2))
+
+    eta = H["eta"]
+    xi = H["xi"]
+
+    for k in range(len(samples)):
+        bits = samples[k].to_bool_array()
+        bits = np.flip(bits, axis=1) # Convert from hardware ordering 
+        bits = bits.astype(float)
+
+        # Select the correct coef matrices
+        if k == 0:
+            vec = eta
+        else:
+            vec = xi[k - 1]
+        
+        vec = np.concatenate([vec, vec])
+        term_samples = vec @ bits.T
+
+        if k != 0:
+            term_samples = term_samples**2
+        terms[k, :] = (
+            np.mean(term_samples),
+            np.std(term_samples) ** 2 / (samples[k].num_shots - 1),
+        )
+
+    E = np.zeros(2)
+    E[0] = H["h0e"]
+    # print("0b contribution ", H["h0e"])
+
+    # Add one-body terms
+    E += terms[0, :]
+
+    # Add two-body terms
+    E[0] += np.sum(0.5 * terms[1:, 0])
+    E[1] += np.sum(0.25 * terms[1:, 1])
+    E[1] = np.sqrt(E[1])
+
+    return terms, E
 
 
 def sample(
@@ -334,44 +439,5 @@ def sample(
             print("Doing no recovery with with density matrix sampler.")
         samples = sample_dm(norb, nela, or_list, S, rng=rng)
 
-    terms = np.zeros((len(samples), 2))
-    eta = H["eta"]
-    xi = H["xi"]
-    breakpoint()
-    for k in range(len(samples)):
-        bts = [
-            (np.frombuffer(s.encode(), dtype=np.uint8) - ord("0")).astype(float)
-            for s in samples[k]
-        ]
-        if k == 0:
-            vec = eta
-        else:
-            vec = xi[k - 1]
-        term_samples = [
-            sum(vec * si[:norb][::-1]) + sum(vec * si[norb:][::-1]) for si in bts
-        ]  # samples[k]]
-        term_samples = np.asarray(term_samples)
-        if k != 0:
-            term_samples = term_samples**2
-        terms[k, :] = (
-            np.mean(term_samples),
-            np.std(term_samples) ** 2 / (len(samples[k]) - 1),
-        )
-    E = np.zeros(2)
-    E[0] = H["h0e"]
-    # print("0b contribution ", H["h0e"])
-    for k in range(len(samples)):
-        if k == 0:
-            pref = 1.0
-        else:
-            pref = 0.5
-        E[0] += pref * terms[k, 0]
-        E[1] += pref * pref * terms[k, 1]
-        if k == 0:
-            pass
-            # print(
-            #     "1b contribution %.12f +/- %.12f " % (terms[k, 0], np.sqrt(terms[k, 1]))
-            # )  # ",terms[k,:])
-    E[1] = np.sqrt(E[1])
-    # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
+    terms, E = calculate_energy(H, norb, samples)
     return samples, terms, E

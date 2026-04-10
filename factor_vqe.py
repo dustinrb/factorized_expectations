@@ -9,6 +9,8 @@ from local_subs import (
 )
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
+import ffsim
+import qiskit_addon_sqd.counts as sqd_counts
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -59,7 +61,28 @@ samplers = ["simulator", "valid_noise"]
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
-print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=",")
+samples_file = open("noisey_samples.csv", "w")
+print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=",", file=samples_file)
+
+# Calculate the ideal distributions for each rotation
+norb = H["norb"]
+nele = H["nele"]
+occ_file = open("avg_occs.csv", "w")
+base_occs = [list(range(nele[0])), list(range(nele[1]))]
+print("samples", "sampler", "post", "k", "actual_samples", "rotation",*[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
+
+for i, R in enumerate([H["U0"]] + H["Ug"]):
+    rdm1_HF = ffsim.slater_determinant_rdms(norb, base_occs)
+    rdm1 = ffsim.slater_determinant_rdms(
+        norb,
+        base_occs,
+        orbital_rotation=R.T.conj()
+    )
+
+    # Return only the real portion of the diagonal
+    occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
+    print(0, "exact", False, 0, 0, i, *occs, sep=",", file=occ_file)
+
 
 for (post, k, sampler) in product(postselect, k_vals, samplers):
 
@@ -75,5 +98,11 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
         global_depolarizing=k,
         recovery_strategy=post
     )
-    actual_samples = sum(map(len, samples))
-    print(n_samples, sampler, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",")
+    actual_samples = sum(map(lambda x: x.num_shots, samples))
+    print(n_samples, sampler, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",", file=samples_file)
+
+    # Now let's analyze our average occs
+    for i, bits in enumerate(samples):
+        occs = bits.to_bool_array().sum(axis=0) / bits.num_shots
+        occs = np.flip(occs)
+        print(n_samples, sampler, post, k, actual_samples, i, *occs, sep=",", file=occ_file)

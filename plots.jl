@@ -4,12 +4,26 @@
 using Markdown
 using InteractiveUtils
 
+# This Pluto notebook uses @bind for interactivity. When running this notebook outside of Pluto, the following 'mock version' of @bind gives bound variables a default value (instead of an error).
+macro bind(def, element)
+    #! format: off
+    return quote
+        local iv = try Base.loaded_modules[Base.PkgId(Base.UUID("6e696c72-6542-2067-7265-42206c756150"), "AbstractPlutoDingetjes")].Bonds.initial_value catch; b -> missing; end
+        local el = $(esc(element))
+        global $(esc(def)) = Core.applicable(Base.get, el) ? Base.get(el) : iv(el)
+        el
+    end
+    #! format: on
+end
+
 # ╔═╡ 776b7014-3381-11f1-b376-fb9c7fe677dd
 begin
 	using CairoMakie
 	using DataFrames
 	using CSV
 	using PlutoUI
+	using ColorSchemes
+	COLORS = colorschemes[:matter]
 end
 
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
@@ -120,19 +134,91 @@ end
 Makie.wong_colors()[2]
 
 # ╔═╡ e4f03676-5c3e-40d3-b6b0-1962a3a527fb
+docc = DataFrame(CSV.File("avg_occs.csv"))
 
+# ╔═╡ bd3a4f2c-28fa-4e69-9da9-d6397ea88848
+docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
+
+# ╔═╡ 54cf6054-75b9-492e-81ff-f78f08ffff6d
+@bind SAMPLER Select(unique(docc.sampler))
+
+# ╔═╡ 06b00335-8493-47c9-ae9a-7cc65f745107
+@bind ROTATION Select(unique(docc.rotation))
+
+# ╔═╡ 1d19957b-c1cd-4528-a156-c21901da6e55
+function filter_occ(d, sampler, k_val, rot, postselect=false)
+	d_exact = subset(
+		d,
+		:sampler => s -> s .== sampler,
+		:k => k -> k .== k_val,
+		:rotation => r -> r .== rot,
+		:post => p -> p .== postselect
+	)
+	y = d_exact[1, :occs]
+	x = 1:length(y)
+
+	return x, y
+end
+
+# ╔═╡ be89f1e7-fc6a-4ed4-8a91-e21805446dc5
+begin
+	fig_occs = Figure()
+	ax_o = Axis(
+		fig_occs[1, 1],
+		xticks=1:14,
+		ylabel="occupancy",
+		xlabel="orb. idx."
+	)
+	ax_o.title = "Rotation $(ROTATION)"
+	ylims!(ax_o, [0, 1])
+
+	if SAMPLER == "simulator"
+		hlines!(ax_o, 0.5, linestyle=:dash, color=:green, label="occ=1/2")
+	else
+		hlines!(ax_o, 5/7, linestyle=:dash, color=:green, label="occ=5/7")
+	end
+
+	# First, plot the exact case
+	x, y = filter_occ(docc, "exact", 0.0, ROTATION)
+	scatterlines!(ax_o, x, y, color=:black, linestyle=:dot, label="exact")
+
+	# Pre-filter the data
+	_d_pre = subset(
+		docc,
+		:rotation => r -> r .== ROTATION,
+		:sampler => s -> s .== SAMPLER
+	)
+
+	# Plot!
+	for k in sort(unique(_d_pre.k))
+		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION)
+		scatterlines!(ax_o, x, y, color=COLORS[1 - k], label="k=$(round(k, digits=2))")
+	end
+	fig_occs[1,2] = Legend(fig_occs, ax_o, framevisible=false)
+	fig_occs
+end
+
+# ╔═╡ f396bcde-fa3c-4bb1-84e2-53f121207887
+subset(
+	docc,
+	:rotation => r -> r .== ROTATION,
+	:sampler => s -> s .== SAMPLER,
+	:post => p -> p .== false,
+)
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
 [deps]
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+ColorSchemes = "35d6a980-a343-548e-a6ea-1d62b119f2f4"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 PlutoUI = "7f904dfe-b85e-4ff6-b463-dae2292396a8"
 
 [compat]
 CSV = "~0.10.16"
 CairoMakie = "~0.15.9"
+ColorSchemes = "~3.31.0"
 DataFrames = "~1.8.1"
 PlutoUI = "~0.7.80"
 """
@@ -143,7 +229,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.12.5"
 manifest_format = "2.0"
-project_hash = "7a90e9c93647089a8946b67b153adcfab924457c"
+project_hash = "a21366d853be887acdafd86ae2bd219953236986"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -1842,5 +1928,11 @@ version = "4.1.0+0"
 # ╠═eeb26c55-281c-41ef-aae6-8e484572c8ab
 # ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
 # ╠═e4f03676-5c3e-40d3-b6b0-1962a3a527fb
+# ╠═bd3a4f2c-28fa-4e69-9da9-d6397ea88848
+# ╠═54cf6054-75b9-492e-81ff-f78f08ffff6d
+# ╠═06b00335-8493-47c9-ae9a-7cc65f745107
+# ╠═1d19957b-c1cd-4528-a156-c21901da6e55
+# ╠═be89f1e7-fc6a-4ed4-8a91-e21805446dc5
+# ╠═f396bcde-fa3c-4bb1-84e2-53f121207887
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
