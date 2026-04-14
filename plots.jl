@@ -36,10 +36,16 @@ HF_ref_value = -74.9631463874886
 random_limit = -46.42290485895673
 
 # ╔═╡ 6dc1faae-25f1-4815-b0b0-07a2185181cc
-post_select_limit = -61.07135600088302 # Approximate!
+post_select_limit = -61.07135600088302 
+
+# ╔═╡ b1fb4ef1-545d-43f1-a5f1-780854a0a821
+R = 0.0269
 
 # ╔═╡ 7b50f45b-595b-4c7b-997d-c4f14987c6c8
 df[!, :error] = df.E .- HF_ref_value
+
+# ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
+@. E_pk(k) = HF_ref_value + (k)/((1-k) + k * R) * R * (post_select_limit - HF_ref_value)
 
 # ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
 begin
@@ -49,6 +55,8 @@ begin
 	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF")
 	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
+
+	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected")
 
 	# Plot noisy data with fraction of depolarizing noise
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
@@ -61,20 +69,39 @@ begin
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="postselect=true")
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
-	axislegend(ax, position=:lt)
 
 	# Again, but with random symmetric bitstrings
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="valid_noise")
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
-	axislegend(ax, position=:lt)
 
-    # Yet again, but with configuration recovery
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	# Yet again, but with configuration recovery
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="recovery")
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+
+	# ========================= Flip-based noise =========================== #
+	
+	# Plot noisy data with fraction of depolarizing noise
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "random_flips")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="flip/post=false")
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+
+	# Again, but with postselection
+	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="flip/post=true")
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+
+	# Yet again, but with configuration recovery
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="flip recovery")
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	
 	axislegend(ax, position=:lt)
 
 	ax.xlabel = "k"
@@ -89,6 +116,8 @@ begin
 
 	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
 	hlines!(ax_e, 0.0, linestyle=:dash, label="HF")
+	hlines!(ax_e, -74.93 - HF_ref_value, label="fez-post")
+	hlines!(ax_e, -74.95 - HF_ref_value, label="fez-rec")
 
 	# # Plot noisy data with fraction of depolarizing noise
 	# _d_e = subset(df, :post => p -> p .== false)
@@ -96,20 +125,47 @@ begin
 	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=false")
 	# errorbars!(ax_e, _d_e.k, _d_e.error, _d.E_std, whiskerwidth=8)
 
+	lines!(ax_e, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0) .- HF_ref_value, linestyle=:dot, label="expected")
+
+	# Again, but with postselection
+	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
+	sort!(_d_e, [:k])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="valid", color=Makie.wong_colors()[3])
+	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[3])
+	
 	# Again, but with postselection
 	_d_e = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true", color=Makie.wong_colors()[2])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="deph+post", color=Makie.wong_colors()[2])
 	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[2])
-	axislegend(ax_e, position=:lt)
-
+	
 	# Yet again, but with configuration recovery
-	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
 	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="recovery", color=Makie.wong_colors()[4])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="deph+rec", color=Makie.wong_colors()[4])
 	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[4])
-	axislegend(ax_e, position=:lt)
 
+	# Postselection on randomly flipped data
+	_d_e = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
+	sort!(_d_e, [:k])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="flip+post", color=Makie.wong_colors()[6])
+	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[6])
+	
+	# Recovery configuration on randomly flipped data
+	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
+	sort!(_d_e, [:k])
+	scatterlines!(ax_e, _d_e.k, _d_e.error, label="flip+rec", color=Makie.wong_colors()[7])
+	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[7])
+	
+	Legend(fig_e[1,2], ax_e, framevisible=false)
+
+
+	# _d_e = subset(df, :sampler => s -> s .== "fez")
+	# sort!(_d_e, [:k])
+	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="fez", color=Makie.wong_colors()[5])
+	# errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[5])
+	# axislegend(ax_e, position=:lt)
+	
 	# _d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
 	# sort!(_d_e, [:k])
 	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true")
@@ -130,7 +186,7 @@ begin
 
 	
 	# Again, but with postselection
-	_d_shots = subset(df, :post => p -> p .== true)
+	_d_shots = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d_shots, [:k])
 	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="samples_used")
 
@@ -162,6 +218,9 @@ docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
 
 # ╔═╡ 06b00335-8493-47c9-ae9a-7cc65f745107
 @bind ROTATION Select(unique(docc.rotation))
+
+# ╔═╡ 1a109921-1327-45ce-a243-6d1e352930f5
+@bind POSTSELECT Select([true, false])
 
 # ╔═╡ 1d19957b-c1cd-4528-a156-c21901da6e55
 function filter_occ(d, sampler, k_val, rot, postselect=false)
@@ -209,7 +268,7 @@ begin
 
 	# Plot!
 	for k in sort(unique(_d_pre.k))
-		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION)
+		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION, POSTSELECT)
 		scatterlines!(ax_o, x, y, color=COLORS[1 - k], label="k=$(round(k, digits=2))")
 	end
 	fig_occs[1,2] = Legend(fig_occs, ax_o, framevisible=false)
@@ -221,7 +280,7 @@ subset(
 	docc,
 	:rotation => r -> r .== ROTATION,
 	:sampler => s -> s .== SAMPLER,
-	:post => p -> p .== false,
+	:post => p -> p .== true,
 )
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -1940,8 +1999,10 @@ version = "4.1.0+0"
 # ╠═4539c3cd-50e8-475f-89fc-fc8161e82cce
 # ╠═d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
 # ╠═6dc1faae-25f1-4815-b0b0-07a2185181cc
+# ╠═b1fb4ef1-545d-43f1-a5f1-780854a0a821
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═1eb6efa0-f857-44af-9c70-eaba774be770
+# ╠═0540107b-9687-44e9-84d5-b40f60fdd255
 # ╠═2f73089c-615e-41d0-8971-356b1d393959
 # ╠═eeb26c55-281c-41ef-aae6-8e484572c8ab
 # ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
@@ -1949,6 +2010,7 @@ version = "4.1.0+0"
 # ╠═bd3a4f2c-28fa-4e69-9da9-d6397ea88848
 # ╠═54cf6054-75b9-492e-81ff-f78f08ffff6d
 # ╠═06b00335-8493-47c9-ae9a-7cc65f745107
+# ╠═1a109921-1327-45ce-a243-6d1e352930f5
 # ╠═1d19957b-c1cd-4528-a156-c21901da6e55
 # ╠═be89f1e7-fc6a-4ed4-8a91-e21805446dc5
 # ╠═f396bcde-fa3c-4bb1-84e2-53f121207887
