@@ -57,14 +57,21 @@ for k in info.keys():
 print("# circuites:", H["ng"] + 1)
 
 # ----- draw samples (from slater) and estimate
-n_samples = 1e5
+n_samples = 1e7
 k_vals = np.linspace(0, 1, num=11)
 postselect = [True, False]
-samplers = ["simulator", "valid_noise"]
+samplers = ["random_flips", "simulator", "valid_noise"]
+
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
 samples_file = open("noisey_samples.csv", "w")
+
+# HARDWARE TESTING VALUES!!!
+# k_vals = [0.0]
+# samplers = ["simulator"]
+# samples_file = open("noisey_samples_sim_noise.csv", "w")
+
 print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=",", file=samples_file)
 
 # Calculate the ideal distributions for each rotation
@@ -115,12 +122,18 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
 
     # Now, lets try again but with recovery configurations!
     # Only if we don't do post selection. TODO: Break this out :)
-    if sampler != "simulator" or post:
+    if post:
+        continue
+    if sampler == "simulator":
+        method_name = "sim_recovery"
+    elif sampler == "random_flips":
+        method_name = "flip_recovery"
+    else:
         continue
 
     samples_recovered = []
     for i, bits in enumerate(samples):
-        
+
         bit_array, probs = sqd_counts.bit_array_to_arrays(bits)
         rec_bits, rec_probs = sqd_recovery.recover_configurations(
             bit_array,
@@ -150,11 +163,11 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
     # TODO: Write a version of this which can accept weighted bitstrings
     actual_samples = sum(map(lambda x: x.num_shots, samples_recovered))
     terms_rec, E_rec = calculate_energy(H, H["norb"], samples_recovered)
-    print(n_samples, "recovery", post, k, actual_samples, E_rec[0], E_rec[1], sep=",", file=samples_file)
+    print(n_samples, method_name, post, k, actual_samples, E_rec[0], E_rec[1], sep=",", file=samples_file)
 
     # NOTE: Copied from above. Make fn!!!
     # Now let's analyze our average occs
     for i, bits in enumerate(samples_recovered):
         occs = bits.to_bool_array().sum(axis=0) / bits.num_shots
         occs = np.flip(occs)
-        print(n_samples, "recovery", post, k, actual_samples, i, *occs, sep=",", file=occ_file)
+        print(n_samples, method_name, post, k, actual_samples, i, *occs, sep=",", file=occ_file)

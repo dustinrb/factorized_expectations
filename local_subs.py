@@ -206,11 +206,27 @@ def sample_dm(
 
     return samples
 
+def post_select(norb, nela, bitstrings) -> BitArray:
+    bools = bitstrings.to_bool_array()
+    alpha_post = np.sum(bools[:, 0:norb], axis=1) == nela
+    beta_post = np.sum(bools[:, norb : norb * 2], axis=1) == nela
+    post_selection = alpha_post & beta_post
+    bitstrings = BitArray.from_bool_array(bools[post_selection, :])
+    return bitstrings
 
 def sample_simulator(
     norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
 ) -> list[BitArray]:
-    ...
+    # from qiskit_ibm_runtime.fake_provider import FakeFez
+    # from qiskit import QuantumCircuit, transpile
+    # from qiskit_aer import AerSimulator
+    # from qiskit_aer.primitives import SamplerV2 as Sampler
+
+    # device_backend = FakeFez()
+    # sim_fez = AerSimulator.from_backend(device_backend)
+
+    # sampler = Sampler.from_backend(device_backend)
+
     sampler = ffsim.qiskit.FfsimSampler(
         norb=norb,
         nelec=(nela, nela),  # Does not work for open shell calcs
@@ -224,22 +240,48 @@ def sample_simulator(
 
     for rot, n_shots in zip(qc_list, S):
         rot.measure_all()
+
+        # rot_isa = transpile(rot, sim_fez)
+        # job = sampler.run([rot_isa], shots=max(int(n_shots) + 1, 10))
+
         # alpha
         job = sampler.run([rot], shots=max(int(n_shots) + 1, 10))
         bitstrings: BitArray = job.result()[0].data.meas
 
         # Do postselection
         if do_postselect:
-            bools = bitstrings.to_bool_array()
-            alpha_post = np.sum(bools[:, 0:norb], axis=1) == nela
-            beta_post = np.sum(bools[:, norb : norb * 2], axis=1) == nela
-            post_selection = alpha_post & beta_post
-            bitstrings = BitArray.from_bool_array(bools[post_selection, :])
-
+            bitstrings = post_select(norb, nela, bitstrings)
         samples.append(bitstrings)
 
     return samples
 
+def sample_readout_noise(
+    norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
+) -> list[BitArray]:
+
+    # Start with noise-free bitstrings
+    samples = sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=rng, do_postselect=False)
+
+    for i in range(len(samples)):
+        sample = samples[i]
+        bools = sample.to_bool_array()
+
+        mask = np.random.rand(*bools.shape) < global_depolarizing
+        n_mask = np.sum(mask)
+        if n_mask != 0:
+            rand_vals = np.random.rand(n_mask) < 0.5
+            bools[mask] = rand_vals
+
+        # Repack into bit array
+        sample = BitArray.from_bool_array(bools)
+
+        # Do optional post selection
+        if do_postselect:
+            sample = post_select(norb, nela, sample)
+
+        samples[i] = sample
+
+    return samples
 
 def _valid_random(n, norb, nela, rng=None):
     choices = np.zeros(norb, dtype=bool)
@@ -358,7 +400,7 @@ def calculate_energy(H, norb, samples: list[BitArray]):
 
     for k in range(len(samples)):
         bits = samples[k].to_bool_array()
-        bits = np.flip(bits, axis=1) # Convert from hardware ordering 
+        bits = np.flip(bits, axis=1) # Convert from hardware ordering
         bits = bits.astype(float)
 
         # Select the correct coef matrices
@@ -366,7 +408,7 @@ def calculate_energy(H, norb, samples: list[BitArray]):
             vec = eta
         else:
             vec = xi[k - 1]
-        
+
         vec = np.concatenate([vec, vec])
         term_samples = vec @ bits.T
 
@@ -427,6 +469,17 @@ def sample(
             or_list,
             S,
             global_depolarizing=global_depolarizing,
+            rng=rng,
+        )
+    elif sampler == "random_flips":
+        # First gather noise-free samplse
+        samples = sample_readout_noise(
+            norb,
+            nela,
+            or_list,
+            S,
+            global_depolarizing=global_depolarizing,
+            do_postselect=recovery_strategy,
             rng=rng,
         )
     else:
