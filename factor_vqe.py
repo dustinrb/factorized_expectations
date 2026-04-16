@@ -57,7 +57,7 @@ for k in info.keys():
 print("# circuites:", H["ng"] + 1)
 
 # ----- draw samples (from slater) and estimate
-n_samples = 1e7
+n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 postselect = [True, False]
 samplers = ["random_flips", "simulator", "valid_noise"]
@@ -69,7 +69,7 @@ samples_file = open("noisey_samples.csv", "w")
 
 # HARDWARE TESTING VALUES!!!
 # k_vals = [0.0]
-# samplers = ["simulator"]
+# samplers = ["hardware"]
 # samples_file = open("noisey_samples_sim_noise.csv", "w")
 
 print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=",", file=samples_file)

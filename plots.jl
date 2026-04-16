@@ -44,63 +44,71 @@ R = 0.0269
 # ╔═╡ 7b50f45b-595b-4c7b-997d-c4f14987c6c8
 df[!, :error] = df.E .- HF_ref_value
 
+# ╔═╡ 72312349-f8d3-4059-a0ab-1b0a356c9507
+WONG = Makie.wong_colors()
+
+# ╔═╡ 28799436-31a0-42db-a61d-4c76066b4d57
+available_marker_symbols()
+
 # ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
 @. E_pk(k) = HF_ref_value + (k)/((1-k) + k * R) * R * (post_select_limit - HF_ref_value)
 
 # ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
 begin
-	fig = Figure()
+	fig = Figure(size=(550,500))
 	ax = Axis(fig[1,1])
 
-	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF")
-	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
+	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
+	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
-
-	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected")
-
-	# Plot noisy data with fraction of depolarizing noise
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="postselect=false")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
-
-	# Again, but with postselection
-	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="postselect=true")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
 
 	# Again, but with random symmetric bitstrings
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="valid_noise")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	scatterlines!(ax, _d.k, _d.E, label="valid noise", color=WONG[1])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[1])
+
+	# ========================= Dephasing noise =========================== #
+
+	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
+	
+	# Plot noisy data with fraction of depolarizing noise
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="dephasing", color=WONG[2])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
+
+	# Again, but with postselection
+	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="deph.+post", color=WONG[3])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
 
 	# Yet again, but with configuration recovery
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="recovery")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	scatterlines!(ax, _d.k, _d.E, label="deph.+rec", color=WONG[4])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
 
-	# ========================= Flip-based noise =========================== #
+	# ========================= bitwise noise =========================== #
 	
 	# Plot noisy data with fraction of depolarizing noise
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "random_flips")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="flip/post=false")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
-
-	# Again, but with postselection
-	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="flip/post=true")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	scatterlines!(ax, _d.k, _d.E, label="bitwise", marker=:utriangle, color=WONG[5])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[5])
 
 	# Yet again, but with configuration recovery
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="flip recovery")
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+	scatterlines!(ax, _d.k, _d.E, label="bit.+rec", marker=:utriangle, color=WONG[6])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[6])
+
+	# Again, but with postselection
+	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
 	
 	axislegend(ax, position=:lt)
 
@@ -182,20 +190,24 @@ begin
 	fig_shots = Figure()
 	ax_shots = Axis(fig_shots[1,1])
 
-	hlines!(ax_shots, 100000, linestyle=:dash, label="Target")
+	# hlines!(ax_shots, 100000, linestyle=:dash, label="Target")
 
 	
 	# Again, but with postselection
 	_d_shots = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="samples_used")
+	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="deph.")
 
-	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, (1.0 .- _d_shots.k) .* _d_shots.samples, label="noise_free")
+	# sort!(_d_shots, [:k])
+	# scatterlines!(ax_shots, _d_shots.k, (1.0 .- _d_shots.k) .* _d_shots.samples, label="noise_free")
 
-	_d_shots = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	# _d_shots = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
+	# sort!(_d_shots, [:k])
+	# scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="recovery", color=Makie.wong_colors()[4])
+
+	_d_shots = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
 	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="recovery", color=Makie.wong_colors()[4])
+	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="bit.", color=Makie.wong_colors()[4])
 	
 	axislegend(ax_shots, position=:lb)
 
@@ -203,6 +215,9 @@ begin
 	ax_shots.ylabel = "Samples"
 	fig_shots
 end
+
+# ╔═╡ db16cb07-f7bc-41ce-8c28-87463b0dd875
+
 
 # ╔═╡ b7f58b62-f45d-406d-8475-7e5fc39c7534
 Makie.wong_colors()[2]
@@ -2001,10 +2016,13 @@ version = "4.1.0+0"
 # ╠═6dc1faae-25f1-4815-b0b0-07a2185181cc
 # ╠═b1fb4ef1-545d-43f1-a5f1-780854a0a821
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
+# ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
 # ╠═1eb6efa0-f857-44af-9c70-eaba774be770
+# ╠═28799436-31a0-42db-a61d-4c76066b4d57
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
 # ╠═2f73089c-615e-41d0-8971-356b1d393959
 # ╠═eeb26c55-281c-41ef-aae6-8e484572c8ab
+# ╠═db16cb07-f7bc-41ce-8c28-87463b0dd875
 # ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
 # ╠═e4f03676-5c3e-40d3-b6b0-1962a3a527fb
 # ╠═bd3a4f2c-28fa-4e69-9da9-d6397ea88848

@@ -1,12 +1,14 @@
+from turtle import back
 from typing import Literal
 
 import ffsim
 import numpy as np
+import qiskit_addon_sqd as sqd
 from ffsim.states.bitstring import BitstringType
 from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
 from qiskit.primitives import BitArray
+from qiskit_ibm_runtime.qiskit_runtime_service import QiskitRuntimeService
 from scipy import linalg as LA
-import qiskit_addon_sqd as sqd
 
 
 def extract_hamiltonian(mf_as):
@@ -128,7 +130,7 @@ def optimal_shot_allocation(H, target_precision=None, target_samples=None):
         }
 
 
-def make_circuit(norb, nela, orbital_rotation=None):
+def make_circuit(norb, nela, orbital_rotation=None, measure=False):
     """
     Create cir
     """
@@ -143,6 +145,8 @@ def make_circuit(norb, nela, orbital_rotation=None):
         ),
         qubits,
     )
+    if measure:
+        circuit.measure_all()
     return circuit
 
 
@@ -206,6 +210,7 @@ def sample_dm(
 
     return samples
 
+
 def post_select(norb, nela, bitstrings) -> BitArray:
     bools = bitstrings.to_bool_array()
     alpha_post = np.sum(bools[:, 0:norb], axis=1) == nela
@@ -214,11 +219,18 @@ def post_select(norb, nela, bitstrings) -> BitArray:
     bitstrings = BitArray.from_bool_array(bools[post_selection, :])
     return bitstrings
 
+
 def sample_simulator(
-    norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
+    norb,
+    nela,
+    or_list,
+    S,
+    global_depolarizing=0.0,
+    rng=None,
+    do_postselect=False,
+    backend=None,
 ) -> list[BitArray]:
     # from qiskit_ibm_runtime.fake_provider import FakeFez
-    # from qiskit import QuantumCircuit, transpile
     # from qiskit_aer import AerSimulator
     # from qiskit_aer.primitives import SamplerV2 as Sampler
 
@@ -226,26 +238,45 @@ def sample_simulator(
     # sim_fez = AerSimulator.from_backend(device_backend)
 
     # sampler = Sampler.from_backend(device_backend)
+    qc_list = [make_circuit(norb, nela, orbital_rotation=R, measure=True) for R in or_list]
 
-    sampler = ffsim.qiskit.FfsimSampler(
-        norb=norb,
-        nelec=(nela, nela),  # Does not work for open shell calcs
-        global_depolarizing=global_depolarizing,
-        seed=rng,
-    )
-
-    qc_list = [make_circuit(norb, nela, orbital_rotation=R) for R in or_list]
+    if backend is None:
+        sampler = ffsim.qiskit.FfsimSampler(
+            norb=norb,
+            nelec=(nela, nela),  # Does not work for open shell calcs
+            global_depolarizing=global_depolarizing,
+            seed=rng,
+        )
+        # Skip transpilation
+    else:
+        from qiskit import QuantumCircuit
+        from qiskit.transpiler import generate_preset_pass_manager
+        from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
+        service = QiskitRuntimeService()
+        backend = service.least_busy(
+            operational=True,
+            simulator=False,
+            min_num_qubits=127,
+            filters=lambda x: x.configuration().processor_type["family"] == "Heron",
+        )
+        pm = generate_preset_pass_manager(backend=backend)
+        qc_list = pm.run(qc_list)
 
     samples = []
 
-    for rot, n_shots in zip(qc_list, S):
-        rot.measure_all()
+    jobs = []
+    if backend is None:
+        for rot, n_shots in zip(qc_list, S):
+            # alpha
+            jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+    else:
+        with Batch(backend=backend) as batch:
+            sampler = Sampler()
+            for rot, n_shots in zip(qc_list, S):
+                # alpha
+                jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
 
-        # rot_isa = transpile(rot, sim_fez)
-        # job = sampler.run([rot_isa], shots=max(int(n_shots) + 1, 10))
-
-        # alpha
-        job = sampler.run([rot], shots=max(int(n_shots) + 1, 10))
+    for job in jobs:
         bitstrings: BitArray = job.result()[0].data.meas
 
         # Do postselection
@@ -255,12 +286,15 @@ def sample_simulator(
 
     return samples
 
+
 def sample_readout_noise(
     norb, nela, or_list, S, global_depolarizing=0.0, rng=None, do_postselect=False
 ) -> list[BitArray]:
 
     # Start with noise-free bitstrings
-    samples = sample_simulator(norb, nela, or_list, S, global_depolarizing=0.0, rng=rng, do_postselect=False)
+    samples = sample_simulator(
+        norb, nela, or_list, S, global_depolarizing=0.0, rng=rng, do_postselect=False
+    )
 
     for i in range(len(samples)):
         sample = samples[i]
@@ -282,6 +316,7 @@ def sample_readout_noise(
         samples[i] = sample
 
     return samples
+
 
 def _valid_random(n, norb, nela, rng=None):
     choices = np.zeros(norb, dtype=bool)
@@ -400,7 +435,7 @@ def calculate_energy(H, norb, samples: list[BitArray]):
 
     for k in range(len(samples)):
         bits = samples[k].to_bool_array()
-        bits = np.flip(bits, axis=1) # Convert from hardware ordering
+        bits = np.flip(bits, axis=1)  # Convert from hardware ordering
         bits = bits.astype(float)
 
         # Select the correct coef matrices
@@ -460,6 +495,17 @@ def sample(
             S,
             global_depolarizing=global_depolarizing,
             do_postselect=recovery_strategy,
+            rng=rng,
+        )
+    elif sampler == "hardware":
+        samples = sample_simulator(
+            norb,
+            nela,
+            or_list,
+            S,
+            global_depolarizing=global_depolarizing,
+            do_postselect=recovery_strategy,
+            backend=None,
             rng=rng,
         )
     elif sampler == "valid_noise":
