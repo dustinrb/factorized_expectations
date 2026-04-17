@@ -58,18 +58,26 @@ available_marker_symbols()
 
 # ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
 begin
-	fig = Figure(size=(550,500))
+	fig = Figure(size=(700,500))
 	ax = Axis(fig[1,1])
 
 	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
 	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
+	hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
+	hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
+	hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
+
+	ylims!(-75.5, -74)
+	
 	# Again, but with random symmetric bitstrings
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
 	sort!(_d, [:k])
 	scatterlines!(ax, _d.k, _d.E, label="valid noise", color=WONG[1])
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[1])
+
+	# Add hardware values as horrizontal lines
 
 	# ========================= Dephasing noise =========================== #
 
@@ -113,8 +121,8 @@ begin
 	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
 	
-	axislegend(ax, position=:lt)
-
+	# axislegend(ax, position=:lt)
+	Legend(fig[1,2], ax)
 	ax.xlabel = "k"
 	ax.ylabel = "E (Eh)"
 	fig
