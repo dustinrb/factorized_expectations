@@ -29,6 +29,9 @@ end
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
 df = DataFrame(CSV.File("noisey_samples.csv"))
 
+# ╔═╡ 10dc293e-4dc7-4fe6-84f5-cab80c9f6494
+subset(df, :sampler => s -> startswith.(s, Ref("hardware")))
+
 # ╔═╡ 4539c3cd-50e8-475f-89fc-fc8161e82cce
 HF_ref_value = -74.9631463874886
 
@@ -2011,6 +2014,7 @@ version = "4.1.0+0"
 # ╔═╡ Cell order:
 # ╠═776b7014-3381-11f1-b376-fb9c7fe677dd
 # ╠═9c51a794-c0cc-4142-b58a-93cede5a8dcc
+# ╠═10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 # ╠═4539c3cd-50e8-475f-89fc-fc8161e82cce
 # ╠═d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
 # ╠═6dc1faae-25f1-4815-b0b0-07a2185181cc

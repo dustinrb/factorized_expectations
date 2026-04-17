@@ -240,6 +240,7 @@ def sample_simulator(
     # sampler = Sampler.from_backend(device_backend)
     qc_list = [make_circuit(norb, nela, orbital_rotation=R, measure=True) for R in or_list]
 
+    jobs = []
     if backend is None:
         sampler = ffsim.qiskit.FfsimSampler(
             norb=norb,
@@ -247,8 +248,13 @@ def sample_simulator(
             global_depolarizing=global_depolarizing,
             seed=rng,
         )
+
         # Skip transpilation
-    else:
+        for rot, n_shots in zip(qc_list, S):
+            # alpha
+            jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+    elif backend == "submit":
+        raise Exception("TESTING! Do not want to submit again!") # DEBUG!!!
         from qiskit import QuantumCircuit
         from qiskit.transpiler import generate_preset_pass_manager
         from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
@@ -262,20 +268,28 @@ def sample_simulator(
         pm = generate_preset_pass_manager(backend=backend)
         qc_list = pm.run(qc_list)
 
-    samples = []
-
-    jobs = []
-    if backend is None:
-        for rot, n_shots in zip(qc_list, S):
-            # alpha
-            jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
-    else:
+        # Submit as a batch
         with Batch(backend=backend) as batch:
+            session_ID = batch.session_id
             sampler = Sampler()
             for rot, n_shots in zip(qc_list, S):
                 # alpha
                 jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+                
+        print(f"Run again but set backend to \"{session_id}\" after jobs have finished")
+        raise Exception("Jobs have been submitted! Just wait for them to finish")
+    else:
+        # Assume the backend is a session ID
+        from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
+        service = QiskitRuntimeService()
+        jobs = service.jobs(session_id=backend, limit=len(qc_list) + 1) # This is a kludge
+        jobs.sort(key=lambda l: l.creation_date) # I think this will put us in the correct order?
 
+        assert len(jobs) == len(qc_list)
+        if not all([j.done() for j in jobs]):
+            raise Exception("All jobs have not completed")
+
+    samples = []
     for job in jobs:
         bitstrings: BitArray = job.result()[0].data.meas
 
@@ -505,7 +519,7 @@ def sample(
             S,
             global_depolarizing=global_depolarizing,
             do_postselect=recovery_strategy,
-            backend=None,
+            backend="b63fb421-50b9-4f01-b69f-8a3bcfbe919a",
             rng=rng,
         )
     elif sampler == "valid_noise":

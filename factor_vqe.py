@@ -57,10 +57,10 @@ for k in info.keys():
 print("# circuites:", H["ng"] + 1)
 
 # ----- draw samples (from slater) and estimate
-n_samples = 1e5
+n_samples = 1e7
 k_vals = np.linspace(0, 1, num=11)
 postselect = [True, False]
-samplers = ["random_flips", "simulator", "valid_noise"]
+samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
@@ -102,6 +102,11 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
     if sampler == "valid_noise" and post:
         continue
 
+    if sampler == "hardware" and k != 0.0:
+        continue
+
+    print(f"Running {sampler}{'+post' if post else ''} with k={k: .2f}")
+
     samples, terms, energy_estimate = sample(
         H,
         S,
@@ -128,6 +133,8 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
         method_name = "sim_recovery"
     elif sampler == "random_flips":
         method_name = "flip_recovery"
+    elif sampler == "hardware":
+        method_name = "hardware_recovery"
     else:
         continue
 
@@ -162,7 +169,19 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
 
     # TODO: Write a version of this which can accept weighted bitstrings
     actual_samples = sum(map(lambda x: x.num_shots, samples_recovered))
+
+    from datetime import datetime
+    s = datetime.now()
+    
     terms_rec, E_rec = calculate_energy(H, H["norb"], samples_recovered)
+    # DEBUG
+    print(datetime.now() - s); s = datetime.now()
+    print("   ", E_rec)
+
+    _, E_ref = calculate_energy_ref(H, H["norb"], [r.get_bitstrings() for r in samples_recovered])
+    print(datetime.now() - s); s = datetime.now()
+    print("   ", E_ref)
+
     print(n_samples, method_name, post, k, actual_samples, E_rec[0], E_rec[1], sep=",", file=samples_file)
 
     # NOTE: Copied from above. Make fn!!!
