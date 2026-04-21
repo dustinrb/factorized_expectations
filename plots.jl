@@ -65,11 +65,10 @@ begin
 	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
-	hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
-	hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
-	hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
-
-	ylims!(-75.5, -74)
+	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
+	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
+	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
+	# ylims!(-75.5, -74)
 	
 	# Again, but with random symmetric bitstrings
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
@@ -330,7 +329,7 @@ PlutoUI = "~0.7.80"
 PLUTO_MANIFEST_TOML_CONTENTS = """
 # This file is machine-generated - editing it directly is not advised
 
-julia_version = "1.12.5"
+julia_version = "1.12.6"
 manifest_format = "2.0"
 project_hash = "a21366d853be887acdafd86ae2bd219953236986"
 

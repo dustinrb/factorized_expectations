@@ -6,7 +6,8 @@ from local_subs import (
     recompute_hf_energy,
     optimal_shot_allocation,
     sample,
-    calculate_energy
+    calculate_energy,
+    calculate_energy_ref,
 )
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
@@ -18,6 +19,18 @@ import qiskit_addon_sqd.configuration_recovery as sqd_recovery
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
+
+n_samples = 1e6
+k_vals = np.linspace(0, 1, num=11)
+postselect = [True, False]
+samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
+samplers = ["random_flips", "simulator", "valid_noise"]
+file_prefix = "_TEST"
+integrals_file = "water_STO-3G.FCIDUMP"
+
+# Open files!
+samples_file = open(f"noisey_samples{file_prefix}.csv", "w")
+occ_file = open(f"avg_occs{file_prefix}.csv", "w")
 
 # ----- read FCIDUMP and perform RHF calculation
 
@@ -57,15 +70,10 @@ for k in info.keys():
 print("# circuites:", H["ng"] + 1)
 
 # ----- draw samples (from slater) and estimate
-n_samples = 1e7
-k_vals = np.linspace(0, 1, num=11)
-postselect = [True, False]
-samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
-samples_file = open("noisey_samples.csv", "w")
 
 # HARDWARE TESTING VALUES!!!
 # k_vals = [0.0]
@@ -78,7 +86,6 @@ print("samples", "sampler", "post", "k", "actual_samples", "E", "E_std", sep=","
 norb = H["norb"]
 nele = H["nele"]
 H["occ_exact"] = []
-occ_file = open("avg_occs.csv", "w")
 base_occs = [list(range(nele[0])), list(range(nele[1]))]
 print("samples", "sampler", "post", "k", "actual_samples", "rotation",*[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
 
@@ -118,6 +125,8 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
     )
     actual_samples = sum(map(lambda x: x.num_shots, samples))
     print(n_samples, sampler, post, k, actual_samples, energy_estimate[0], energy_estimate[1], sep=",", file=samples_file)
+
+    breakpoint()
 
     # Now let's analyze our average occs
     for i, bits in enumerate(samples):

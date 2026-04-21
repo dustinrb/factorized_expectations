@@ -250,9 +250,13 @@ def sample_simulator(
         )
 
         # Skip transpilation
-        for rot, n_shots in zip(qc_list, S):
-            # alpha
-            jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+        # for rot, n_shots in zip(qc_list, S):
+        #     jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+        pubs = [
+            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence 
+            for c, s in zip(qc_list, S)
+        ]
+        job = sampler.run(pubs)
     elif backend == "submit":
         raise Exception("TESTING! Do not want to submit again!") # DEBUG!!!
         from qiskit import QuantumCircuit
@@ -267,14 +271,20 @@ def sample_simulator(
         )
         pm = generate_preset_pass_manager(backend=backend)
         qc_list = pm.run(qc_list)
+        pubs = [
+            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence 
+            for c, s in zip(qc_list, S)
+        ]
+
+        job = sampler.run(pubs)
 
         # Submit as a batch
-        with Batch(backend=backend) as batch:
-            session_ID = batch.session_id
-            sampler = Sampler()
-            for rot, n_shots in zip(qc_list, S):
-                # alpha
-                jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
+        # with Batch(backend=backend) as batch:
+        #     session_ID = batch.session_id
+        #     sampler = Sampler()
+        #     for rot, n_shots in zip(qc_list, S):
+        #         # alpha
+        #         jobs.append()
                 
         print(f"Run again but set backend to \"{session_id}\" after jobs have finished")
         raise Exception("Jobs have been submitted! Just wait for them to finish")
@@ -282,21 +292,27 @@ def sample_simulator(
         # Assume the backend is a session ID
         from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
         service = QiskitRuntimeService()
-        jobs = service.jobs(session_id=backend, limit=len(qc_list) + 1) # This is a kludge
-        jobs.sort(key=lambda l: l.creation_date) # I think this will put us in the correct order?
-
-        assert len(jobs) == len(qc_list)
-        if not all([j.done() for j in jobs]):
+        job = service.job(backend) # This is a kludge
+        if not job.done():
             raise Exception("All jobs have not completed")
 
-    samples = []
-    for job in jobs:
-        bitstrings: BitArray = job.result()[0].data.meas
+        assert len(jobs.result()) == len(qc_list)
 
+    samples = []
+    for pub in job.result():
+        bitstrings: BitArray = pub.data.meas
         # Do postselection
         if do_postselect:
             bitstrings = post_select(norb, nela, bitstrings)
         samples.append(bitstrings)
+
+    # for job in jobs:
+    #     bitstrings: BitArray = job.result()[0].data.meas
+
+    #     # Do postselection
+    #     if do_postselect:
+    #         bitstrings = post_select(norb, nela, bitstrings)
+    #     samples.append(bitstrings)
 
     return samples
 
