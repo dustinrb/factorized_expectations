@@ -17,11 +17,12 @@ def arrays_to_bs(bit_array, prob):
 
     rec_bit_strs = [bool_to_str(bs) for bs in bit_array]
     rec_bit_counts = (prob * total).astype(int)
+
+    # BUG: This will throw in error if all the strings are post-selected away
     _bits = BitArray.from_counts(
         {b: c for b, c in zip(rec_bit_strs, rec_bit_counts)},
         bit_array.shape[1]
     )
-
     return _bits
 
 
@@ -34,7 +35,7 @@ def postselect(samples, H):
 
     samples = deepcopy(samples)
 
-    for i in range(samples):
+    for i in range(len(samples)):
         bit_array, probs = ba_to_arrays(samples[i])
         rec_bits, rec_probs = post_lr(
             bit_array, probs, hamming_left=nea, hamming_right=neb
@@ -53,7 +54,7 @@ def recovery(samples, H):
 
     samples = deepcopy(samples)
 
-    for i in range(samples):
+    for i in range(len(samples)):
         bit_array, probs = ba_to_arrays(samples[i])
         rec_bits, rec_probs = recover_configurations(
             bit_array,
