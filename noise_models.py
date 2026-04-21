@@ -1,7 +1,9 @@
-from qiskit.primitives import BitArray
+from typing import Any
 from copy import deepcopy
+
 import numpy as np
 import numpy.typing as npt
+from qiskit.primitives import BitArray
 
 SampleList = list[BitArray]
 
@@ -88,8 +90,13 @@ def _valid_random(n, norb, nela, rng=None):
     assert np.sum(choices) == nela
 
     samples = np.zeros((n, norb), dtype=bool)
+    # This loop is SLOW!
+    # from datetime import datetime
+    # now = datetime.now
+    # s = now()
     for i in range(samples.shape[0]):
         samples[i, :] = np.random.choice(choices, size=norb, replace=False)
+    # print(f"    loop: {- (s - (s := now()))} s")
     return samples
 
 
@@ -102,6 +109,7 @@ def apply_vaild_noise(
     """Generate number and spin conserving noisy samples"""
     samples = deepcopy(samples)
 
+    # Fill with Nones if no probs provided
     for i in range(len(samples)):
         sample = samples[i]
 
@@ -111,6 +119,48 @@ def apply_vaild_noise(
         # Generate random noise
         samples_a = _valid_random(nrandom, norb, nele[0])
         samples_b = _valid_random(nrandom, norb, nele[1])
+        noisy_bits = np.concatenate([samples_a, samples_b], axis=1)
+
+        # Overwrite a selection of rows!
+        bits = sample.to_bool_array()
+        bits[mask, :] = noisy_bits
+
+        samples[i] = BitArray.from_bool_array(bits)
+
+    return samples
+
+def _weighted_bit_string(nsamples, norb:int, nele: int, occ: npt.NDArray[float]):
+    idx = np.array(range(norb))
+    p = occ / occ.sum()
+
+    samples = np.zeros((nsamples, norb), dtype=bool)
+    # Again, another VERY expensive loop
+    for i in range(nsamples):
+        occs = np.random.choice(idx, nele, p=p, replace=False)
+        samples[i, occs] = True
+
+    assert np.all(samples.sum(axis=1) == nele)
+    return samples
+        
+
+
+def apply_weighted_noise(samples: SampleList, k: float, H: list[dict[str, Any]]):
+    """
+    Randomly sample based on the occupations found in H
+    """
+    norb = H["norb"]
+    nele = H["nele"]
+    occs = [o for o in H["occ_exact"]]
+    for i in range(len(samples)):
+        sample = samples[i]
+        occ = occs[i]
+
+        # Stochastically round the number of shots
+        nrandom, mask = noise_mask(sample, k)
+
+        # Generate random noise
+        samples_a = _weighted_bit_string(nrandom, norb, nele[0], occ[:norb])
+        samples_b = _weighted_bit_string(nrandom, norb, nele[1], occ[norb:])
         noisy_bits = np.concatenate([samples_a, samples_b], axis=1)
 
         # Overwrite a selection of rows!
