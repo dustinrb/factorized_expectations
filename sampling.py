@@ -1,0 +1,99 @@
+"""Methods for sampling from simulated and real hardware"""
+
+from local_subs import make_circuit
+import ffsim
+from qiskit.primitives import BitArray
+from pathlib import Path
+from qiskit_ibm_runtime import QiskitRuntimeService, Sampler
+from qiskit.transpiler import generate_preset_pass_manager
+
+def sample_simulator(
+    norb,
+    nele,
+    or_list, # Orbital lists
+    S,
+    *,
+    rng=None,
+    default_shots=1000,
+) -> list[BitArray]:
+    qc_list = [make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list]
+
+    jobs = []
+    sampler = ffsim.qiskit.FfsimSampler(
+        norb=norb,
+        nelec=(nela, nela),  # Does not work for open shell calcs
+        seed=rng,
+    )
+
+    pubs = [
+        (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence 
+        for c, s in zip(qc_list, S)
+    ]
+    job = sampler.run(pubs)
+
+    samples = []
+    for pub in job.result():
+        bitstrings: BitArray = pub.data.meas
+        samples.append(bitstrings)
+
+    return samples
+
+
+def sample_hardware(
+    job_name: str,
+    norb,
+    nele,
+    or_list,
+    S,
+    *,
+    default_shots=1000,
+) -> list[BitArray]:
+
+    # Get the job ID from disk
+    id_file = Path(f"./{job_name}.id")
+
+    service = QiskitRuntimeService()
+
+    if id_file.exists():
+        # Run in read mode
+        JOB_ID = id_file.read_text().strip()
+        job = service.job(JOB_ID) # This is a kludge
+
+        if not job.done():
+            raise Exception("All jobs have not completed")
+        assert len(job.result()) == len(or_list), "The number of rotations does not match the number of quantum results"
+    else:
+        raise Exception("SHOULD NOT BE HERE")
+        # Run in submit mode
+        backend = service.least_busy(
+            operational=True,
+            simulator=False,
+            min_num_qubits=127,
+            filters=lambda x: x.configuration().processor_type["family"] == "Heron",
+        )
+
+        qc_list = [make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list]
+
+        pm = generate_preset_pass_manager(backend=backend)
+        qc_list = pm.run(qc_list)
+
+        pubs = [
+            (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence 
+            for c, s in zip(qc_list, S)
+        ]
+
+        sampler = Sampler(backend)
+        job = sampler.run(pubs)
+        with id_file.open("w") as f:
+            f.write(job.job_id)
+        print(f"Job ID: {job.job_id}")        
+        print("Run again after jobs have finished.")
+        raise Exception("Jobs have been submitted! Just wait for them to finish")
+
+    # Collect BitArrays
+    samples = []
+    for pub in job.result():
+        bitstrings: BitArray = pub.data.meas
+        samples.append(bitstrings)
+
+    return samples
