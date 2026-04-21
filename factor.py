@@ -1,3 +1,4 @@
+from sampling import sample_hardware, sample_simulator
 import numpy as np
 from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
 from local_subs import (
@@ -15,6 +16,8 @@ from qiskit.primitives import BitArray
 import ffsim
 import qiskit_addon_sqd.counts as sqd_counts
 import qiskit_addon_sqd.configuration_recovery as sqd_recovery
+from recovery import recovery, postselect
+import numpy.linalg as LA
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -22,7 +25,6 @@ FCIDUMP_PATH = (
 
 n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
-postselect = [True, False]
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
 file_prefix = "_DEV"
@@ -104,7 +106,7 @@ for i, R in enumerate([H["U0"]] + H["Ug"]):
     print(0, "exact", False, 0, 0, i, *occs, sep=",", file=occ_file)
 
 
-for (post, k, sampler) in product(postselect, k_vals, samplers):
+for (post, k, sampler) in product([True, False], k_vals, samplers):
 
     if sampler == "valid_noise" and post:
         continue
@@ -113,17 +115,21 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
         continue
 
     print(f"Running {sampler}{'+post' if post else ''} with k={k: .2f}")
+    
+    norb = H["norb"]
+    nela = H["nele"][0]
+    or_list = [H["U0"]] + H["Ug"]
+    or_list = [np.dot(LA.inv(R), mf_as.mo_coeff) for R in or_list]
 
-    samples, terms, energy_estimate = sample(
-        H,
-        S,
-        mf_as.mo_coeff,
-        # sampler="density_matrix"
-        sampler=sampler,
-        global_depolarizing=k,
-        recovery_strategy=post
+    # samples = sample_simulator(
+    #     norb, nele, or_list, S
+    # )
+    # samples = sample_hardware(
+    #     "workload_run", norb, nele, or_list, S
+    # )
+    samples = sample_hardware(
+        "test_run", norb, nele, or_list, S
     )
-
     import noise_models as noise
 
     print("Samples added. Appying noise")
@@ -145,8 +151,19 @@ for (post, k, sampler) in product(postselect, k_vals, samplers):
 
     # Test mitigation methods
 
-    breakpoint()
+    # Actually test the
+    terms, E = calculate_energy(H, norb, samples)
+    print(f"E(raw) = {E[0]: .5f} +/- {E[1]:.5f}")
 
+    terms, E = calculate_energy(H, norb, postselect(samples, H))
+    print(f"E(post) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    terms, E = calculate_energy(H, norb, recovery(samples, H))
+    print(f"E(rec) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    # samples = postselect(red_noise, H)
+    # samples = recovery(red_noise, H)
+    breakpoint()
     break
 
     ### DEBUG ======================== NOT RUNNING FURTHER

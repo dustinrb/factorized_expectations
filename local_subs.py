@@ -9,6 +9,7 @@ from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
 from qiskit.primitives import BitArray
 from qiskit_ibm_runtime.qiskit_runtime_service import QiskitRuntimeService
 from scipy import linalg as LA
+from qiskit.circuit import QuantumCircuit, QuantumRegister
 
 
 def extract_hamiltonian(mf_as):
@@ -130,21 +131,26 @@ def optimal_shot_allocation(H, target_precision=None, target_samples=None):
         }
 
 
-def make_circuit(norb, nela, orbital_rotation=None, measure=False):
+def make_circuit(norb, nele: int | tuple[int, int], *, slater_rotation=None, orbital_rotation=None, measure=False):
     """
     Create cir
     """
-    occupied_orbitals = (list(range(nela)), list(range(nela)))
-    from qiskit.circuit import QuantumCircuit, QuantumRegister
+    if isinstance(nele, int):
+        occupied_orbitals = (list(range(nele)), list(range(nele)))
+    else:
+        occupied_orbitals = (list(range(nele[0])), list(range(nele[1])))
 
     qubits = QuantumRegister(2 * norb, name="q")
     circuit = QuantumCircuit(qubits)
     circuit.append(
         ffsim.qiskit.PrepareSlaterDeterminantJW(
-            norb, occupied_orbitals, orbital_rotation=orbital_rotation
+            norb, occupied_orbitals, orbital_rotation=slater_rotation
         ),
         qubits,
     )
+
+    if orbital_rotation is not None:
+        circuit.append(ffsim.qiskit.OrbitalRotationJW(norb, orbital_rotation), qubits)
     if measure:
         circuit.measure_all()
     return circuit

@@ -21,7 +21,7 @@ def sample_simulator(
     jobs = []
     sampler = ffsim.qiskit.FfsimSampler(
         norb=norb,
-        nelec=(nela, nela),  # Does not work for open shell calcs
+        nelec=nele,  # Does not work for open shell calcs
         seed=rng,
     )
 
@@ -57,13 +57,32 @@ def sample_hardware(
     if id_file.exists():
         # Run in read mode
         JOB_ID = id_file.read_text().strip()
-        job = service.job(JOB_ID) # This is a kludge
+
+        # Handle the case where we submitted a workload
+        if "-" in JOB_ID:
+            print("This is depricated. You really shoudn't be here...")
+            jobs = service.jobs(session_id=JOB_ID, limit=len(S))
+            jobs.sort(key=lambda l: l.creation_date)
+
+            # Hack this together...
+            class DummyJob:
+                """Dummy class to normalize the data return"""
+                def __init__(self, jobs):
+                    self.jobs = jobs
+                def result(self):
+                    return [job.result()[0] for job in jobs]
+                def done(self):
+                    return all([j.done() for j in self.jobs])
+            job = DummyJob(jobs)
+
+        else:
+            job = service.job(JOB_ID)
 
         if not job.done():
             raise Exception("All jobs have not completed")
+
         assert len(job.result()) == len(or_list), "The number of rotations does not match the number of quantum results"
     else:
-        raise Exception("SHOULD NOT BE HERE")
         # Run in submit mode
         backend = service.least_busy(
             operational=True,
@@ -85,8 +104,8 @@ def sample_hardware(
         sampler = Sampler(backend)
         job = sampler.run(pubs)
         with id_file.open("w") as f:
-            f.write(job.job_id)
-        print(f"Job ID: {job.job_id}")        
+            f.write(job.job_id())
+        print(f"Job ID: {job.job_id()}")        
         print("Run again after jobs have finished.")
         raise Exception("Jobs have been submitted! Just wait for them to finish")
 
