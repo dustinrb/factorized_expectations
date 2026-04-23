@@ -47,12 +47,17 @@ def sample_hardware(
     S,
     *,
     default_shots=1000,
+    backend=None,
 ) -> list[BitArray]:
 
     # Get the job ID from disk
     id_file = Path(f"./{job_name}.id")
 
-    service = QiskitRuntimeService()
+    # Re-use the backend service if available
+    if backend is not None and hasattr(backend, "service"):
+        service = backend.service
+    else:
+        service = QiskitRuntimeService()
 
     if id_file.exists():
         # Run in read mode
@@ -84,12 +89,13 @@ def sample_hardware(
         assert len(job.result()) == len(or_list), "The number of rotations does not match the number of quantum results"
     else:
         # Run in submit mode
-        backend = service.least_busy(
-            operational=True,
-            simulator=False,
-            min_num_qubits=127,
-            filters=lambda x: x.configuration().processor_type["family"] == "Heron",
-        )
+        if backend is None:
+            backend = service.least_busy(
+                operational=True,
+                simulator=False,
+                min_num_qubits=127,
+                filters=lambda x: x.configuration().processor_type["family"] == "Heron",
+            )
 
         qc_list = [make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list]
 
