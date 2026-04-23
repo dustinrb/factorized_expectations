@@ -263,11 +263,46 @@ def calculate_energy_ref(H, norb, samples: list[list[str]]):
     # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
     return terms, E
 
-def _energy_BitArray(vec, bits):
-    ...
+def _energy_BitArray(vec, sample, *, square=False):
+    bits = sample.to_bool_array()
+    bits = np.flip(bits, axis=1)  # Convert from hardware ordering
+    bits = bits.astype(float)
 
-def _energy_freq(vec, bits, freq, counts):
-    ...
+    term_samples = vec @ bits.T
+    if square:
+        term_samples = term_samples**2
+    return term_samples
+
+def _energy_BitArray(vec, sample, *, square=False):
+    bits = sample.to_bool_array()
+    bits = np.flip(bits, axis=1)  # Convert from hardware ordering
+    bits = bits.astype(float)
+
+    term_samples = vec @ bits.T
+    if square:
+        term_samples = term_samples**2
+
+    E = np.mean(term_samples)
+    E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
+    if not square:
+        print("STD:", E_std)
+    return E, E_std
+
+def _energy_freq(vec, bits, w, counts, *, square=False):
+    bits = np.flip(bits, axis=1)  # Convert from hardware ordering
+    bits = bits.astype(float)
+
+    term_samples = vec @ bits.T
+    if square:
+        term_samples = term_samples**2
+    E = np.average(term_samples, weights=w)
+
+    # Manually implement std
+    E_std = np.average((term_samples - E)**2, weights=w)
+    E_std /= (counts - 1)
+    if not square:
+        print("STD:", E_std)
+    return E, E_std
 
 
 def calculate_energy(H, _norb, samples: list[BitArray]):
@@ -282,37 +317,17 @@ def calculate_energy(H, _norb, samples: list[BitArray]):
     for k in range(len(samples)):
         sample = samples[k]
         vec = vecs[k]
+        vec = np.concatenate([vec, vec])
+        square = (k != 0)
 
         if isinstance(sample, BitArray):
-            ...
+            terms[k, :] = _energy_BitArray(vec, sample, square=square)
         elif isinstance(sample, tuple):
-            ...
+            terms[k, :] = _energy_freq(vec, *sample, square=square)
         else:
             raise Exception("Unknown sample type")
-        bits = samples[k].to_bool_array()
-        bits = np.flip(bits, axis=1)  # Convert from hardware ordering
-        bits = bits.astype(float)
 
-        if bits.shape[0] < 2:
-            log.warning(f"There is only one sample for comp #{k}!")
-
-        # Select the correct coef matrices
-        if k == 0:
-            vec = eta
-        else:
-            vec = xi[k - 1]
-
-        vec = np.concatenate([vec, vec])
-        term_samples = vec @ bits.T
-
-        if k != 0:
-            term_samples = term_samples**2
-        terms[k, :] = (
-            np.mean(term_samples),
-            np.std(term_samples) ** 2 / (samples[k].num_shots - 1),
-        )
-
-    print(terms)
+    # print(terms)
     E = np.zeros(2)
     E[0] = H["h0e"]
     # print("0b contribution ", H["h0e"])
