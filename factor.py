@@ -6,10 +6,8 @@ from local_subs import (
     cholesky_decomposition,
     recompute_hf_energy,
     optimal_shot_allocation,
-    sample,
-    calculate_energy,
-    calculate_energy_ref,
 )
+from circuits import calculate_energy
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
 from qiskit.primitives import BitArray
@@ -23,7 +21,7 @@ FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
 
-n_samples = 1e6
+n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
@@ -127,10 +125,44 @@ for (post, k, sampler) in product([True, False], k_vals, samplers):
     # samples = sample_hardware(
     #     "workload_run", norb, nele, or_list, S
     # )
-    samples = sample_hardware(
-        "test_run", norb, nele, or_list, S
+    # samples = sample_hardware(
+    #     "test_run", norb, nele, or_list, S
+    # )
+    #
+    #
+    from qiskit_ibm_runtime import QiskitRuntimeService
+    service = QiskitRuntimeService()
+
+    backend = service.least_busy(
+        operational=True,
+        simulator=False,
+        min_num_qubits=127,
+        filters=lambda x: x.configuration().processor_type["family"] == "Heron",
     )
-    import noise_models as noise
+
+    job_names = [f"water_10e-5-{i}" for i in range(10)]
+    for jn in job_names:
+        try:
+            samples = sample_hardware(
+                jn, norb, nele, or_list, S, backend=backend
+            )
+        except:
+            continue
+
+        print(f"Analyzing {jn}:")
+
+        terms, E = calculate_energy(H, norb, samples)
+        print(f"    E(post) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+        terms, E = calculate_energy(H, norb, postselect(samples, H))
+        print(f"    E(post) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+        terms, E = calculate_energy(H, norb, recovery(samples, H))
+        print(f"    E(rec) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    exit()
+
+        
 
     print("Samples added. Appying noise")
 
@@ -138,22 +170,50 @@ for (post, k, sampler) in product([True, False], k_vals, samplers):
     now = datetime.now
 
     s = now()
-    red_noise = noise.apply_readout_noise(samples, 0.8)
-    print(f"Redout: {now() - s} s"); s = now()
+    # red_noise = noise.apply_readout_noise(samples, 0.8)
+    # print(f"Redout: {now() - s} s"); s = now()
+    # samples = red_noise
+
     # dep_noise = noise.apply_depolarizing_noise(samples, 0.8)
     # print(f"Depolarizing: {now() - s} s"); s = now()
     # val_noise = noise.apply_vaild_noise(samples, 0.8, norb, nele)
+    # 
     # print(f"Valid: {now() - s} s"); s = now()
     # fli_noise = noise.apply_flip_noise(samples, 0.8)
+    # samples = fli_noise
+    # 
     # print(f"Flip: {now() - s} s"); s = now()
-    # wei_noise = noise.apply_weighted_noise(samples, 0.8, H)
+    # wei_noise = noise.apply_weighted_noise(samples, 1.0, H)
     # print(f"Weighted: {now() - s} s"); s = now()
+    # samples = wei_noise
+    
+    # samples = []
+    # for _S in S:
+    #     nsamp = max(int(_S), 1000)
+    #     _samples = np.zeros((int(nsamp), norb*2), dtype=bool)
+    #     samples.append(BitArray.from_bool_array(_samples))
 
     # Test mitigation methods
 
     # Actually test the
+    from qiskit_addon_sqd.counts import bit_array_to_arrays
+
+    def to_tuple(*args):
+        return args
+
+    sample_tups = [
+        to_tuple(*bit_array_to_arrays(s), s.num_shots)
+        for s in samples
+    ]
+
+    # Actually test the
     terms, E = calculate_energy(H, norb, samples)
     print(f"E(raw) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    terms, E = calculate_energy(H, norb, sample_tups)
+    print(f"E(raw) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    break
 
     terms, E = calculate_energy(H, norb, postselect(samples, H))
     print(f"E(post) = {E[0]: .5f} +/- {E[1]:.5f}")
@@ -161,9 +221,21 @@ for (post, k, sampler) in product([True, False], k_vals, samplers):
     terms, E = calculate_energy(H, norb, recovery(samples, H))
     print(f"E(rec) = {E[0]: .5f} +/- {E[1]:.5f}")
 
+    # ============= DEBUGGING
+    # recoveries = np.zeros((500, 2))
+    # for i in range(recoveries.shape[0]):
+    #     terms, E = calculate_energy(H, norb, recovery(samples, H))
+    #     recoveries[i, :] = E
+    #     print(f"({i}) E(rec) = {E[0]: .5f} +/- {E[1]:.5f}")
+
+    # E_mean = np.mean(recoveries[:, 0])
+    # E_std = np.sqrt(np.sum(recoveries[:, 1]**2))
+
+    # print("E_conf:", E_mean)
+    # print("E_std", E_std)
+
     # samples = postselect(red_noise, H)
     # samples = recovery(red_noise, H)
-    breakpoint()
     break
 
     ### DEBUG ======================== NOT RUNNING FURTHER
