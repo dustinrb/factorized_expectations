@@ -2,15 +2,14 @@
 from typing import Sequence
 
 from copy import deepcopy
-from qiskit_addon_sqd.subsampling import postselect_by_hamming_right_and_left as post_lr
 from qiskit_addon_sqd.counts import bit_array_to_arrays as ba_to_arrays
-from qiskit_addon_sqd.configuration_recovery import _bipartite_bitstring_correcting
+from qiskit_addon_sqd.configuration_recovery import _bipartite_bitstring_correcting, recover_configurations
 from qiskit.primitives import BitArray
 from collections import defaultdict
 import numpy as np
 
 
-def recover_configurations_individual(
+def recover_configurations_individal(
     bitstring_matrix: np.ndarray,
     probabilities: Sequence[float] | np.ndarray,
     avg_occupancies: tuple[np.ndarray, np.ndarray],
@@ -49,15 +48,20 @@ def recover_configurations_individual(
 
     occs_array = np.flip(avg_occupancies).flatten()
     norb = bitstring_matrix.shape[1] // 2
+
+    # Don't trust that freq is normalized...
+    probabilities = probabilities / np.sum(probabilities)
+
     for bitstring, freq in zip(bitstring_matrix, probabilities):
         n_recovery = max(int(np.rint(freq * num_shots)), 1)
 
         # Only recover strings which are incorrect
         if np.sum(bitstring[:norb]) == num_elec_a and np.sum(bitstring[norb:]) == num_elec_b:
             bs_str = "".join("1" if bit else "0" for bit in bitstring)
-            corrected_dict[bs_str] += freq * n_recovery
+            corrected_dict[bs_str] += n_recovery
             continue
 
+        # Do one recovery loop for each missmatched 
         for _ in range(n_recovery):
             # Check hamming weight, save some time
             bs_corrected = _bipartite_bitstring_correcting(
@@ -144,7 +148,7 @@ def postselect(samples, H):
     return samples
 
         
-def recovery(samples, H):
+def recovery(samples, H, *, recovery_fn=recover_configurations):
     """Run SQD-style recovery configurations"""
     # Convenience function for handling
     norb = H["norb"]
@@ -153,16 +157,26 @@ def recovery(samples, H):
 
     samples = deepcopy(samples)
 
+
+
     for i in range(len(samples)):
+        # I don't love this but...
+        if recovery_fn is recover_configurations:
+            extra_args = []
+        else:
+            extra_args = [samples[i].num_shots]
+
+        # Get initial probabilities
         bit_array, probs = ba_to_arrays(samples[i])
-        rec_bits, rec_probs = recover_configurations(
+
+        rec_bits, rec_probs = recovery_fn(
             bit_array,
             probs,
             (occs[i][:norb], occs[i][norb:]),
             nea,
             neb,
-            samples[i].num_shots
+            *extra_args
         )
-        samples[i] = arrays_to_bs(rec_bits, rec_probs, samples[i].num_shots)
+        samples[i] = (rec_bits, rec_probs, samples[i].num_shots)
 
     return samples

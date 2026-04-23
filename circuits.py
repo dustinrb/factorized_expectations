@@ -284,8 +284,6 @@ def _energy_BitArray(vec, sample, *, square=False):
 
     E = np.mean(term_samples)
     E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
-    if not square:
-        print("STD:", E_std)
     return E, E_std
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
@@ -300,8 +298,6 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
     # Manually implement std
     E_std = np.average((term_samples - E)**2, weights=w)
     E_std /= (counts - 1)
-    if not square:
-        print("STD:", E_std)
     return E, E_std
 
 
