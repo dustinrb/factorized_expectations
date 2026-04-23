@@ -65,6 +65,7 @@ begin
 	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
+	hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
 	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
 	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
 	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
@@ -85,19 +86,19 @@ begin
 	# Plot noisy data with fraction of depolarizing noise
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="dephasing", color=WONG[2])
+	scatterlines!(ax, _d.k, _d.E, label="depolarizing", color=WONG[2])
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
 
 	# Again, but with postselection
 	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="deph.+post", color=WONG[3])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+post", color=WONG[3])
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
 
 	# Yet again, but with configuration recovery
 	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
 	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="deph.+rec", color=WONG[4])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+rec", color=WONG[4])
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
 
 	# ========================= bitwise noise =========================== #
