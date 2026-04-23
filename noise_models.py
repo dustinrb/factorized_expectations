@@ -131,7 +131,7 @@ def apply_vaild_noise(
 
 def _weighted_bit_string(nsamples, norb:int, nele: int, occ: npt.NDArray[float]):
     idx = np.array(range(norb))
-    p = occ / occ.sum()
+    p = np.flip(occ / occ.sum())
 
     samples = np.zeros((nsamples, norb), dtype=bool)
     # Again, another VERY expensive loop
