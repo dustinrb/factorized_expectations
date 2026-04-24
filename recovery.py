@@ -56,7 +56,7 @@ def recover_configurations_individal(
         n_recovery = max(int(np.rint(freq * num_shots)), 1)
 
         # Only recover strings which are incorrect
-        if np.sum(bitstring[:norb]) == num_elec_a and np.sum(bitstring[norb:]) == num_elec_b:
+        if bitstring[:norb].sum() == num_elec_a and bitstring[norb:].sum() == num_elec_b:
             bs_str = "".join("1" if bit else "0" for bit in bitstring)
             corrected_dict[bs_str] += n_recovery
             continue
@@ -122,11 +122,12 @@ def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitA
 
 def _post_select(norb, nele, bitstrings) -> BitArray:
     bools = bitstrings.to_bool_array()
-    alpha_post = np.sum(bools[:, 0:norb], axis=1) == nele[0]
-    beta_post = np.sum(bools[:, norb : norb * 2], axis=1) == nele[1]
+    alpha_post = np.sum(bools[:, :norb], axis=1) == nele[0]
+    beta_post = np.sum(bools[:, norb:], axis=1) == nele[1]
     post_selection = alpha_post & beta_post
     bitstrings = BitArray.from_bool_array(bools[post_selection, :])
     return bitstrings
+
 
 def postselect(samples, H):
     """
@@ -157,8 +158,6 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
 
     samples = deepcopy(samples)
 
-
-
     for i in range(len(samples)):
         # I don't love this but...
         if recovery_fn is recover_configurations:
@@ -166,9 +165,7 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
         else:
             extra_args = [samples[i].num_shots]
 
-        # Get initial probabilities
         bit_array, probs = ba_to_arrays(samples[i])
-
         rec_bits, rec_probs = recovery_fn(
             bit_array,
             probs,
@@ -177,6 +174,8 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
             neb,
             *extra_args
         )
+
+        # Let's make sure that we are in the right
         samples[i] = (rec_bits, rec_probs, samples[i].num_shots)
 
     return samples

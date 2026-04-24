@@ -23,17 +23,21 @@ begin
 	using CSV
 	using PlutoUI
 	using ColorSchemes
+	using Statistics
 	COLORS = colorschemes[:matter]
 end
 
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
-df = DataFrame(CSV.File("noisey_samples.csv"))
+df = DataFrame(CSV.File("noisey_samples_DEV.csv"))
 
 # ╔═╡ 10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 subset(df, :sampler => s -> startswith.(s, Ref("hardware")))
 
 # ╔═╡ 4539c3cd-50e8-475f-89fc-fc8161e82cce
 HF_ref_value = -74.9631463874886
+
+# ╔═╡ 623e4769-26a7-45d8-b0dc-30870ee0cedf
+FCI_ref_value = -75.012778
 
 # ╔═╡ d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
 random_limit = -46.42290485895673
@@ -56,177 +60,6 @@ available_marker_symbols()
 # ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
 @. E_pk(k) = HF_ref_value + (k)/((1-k) + k * R) * R * (post_select_limit - HF_ref_value)
 
-# ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
-begin
-	fig = Figure(size=(700,500))
-	ax = Axis(fig[1,1])
-
-	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
-	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
-	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
-
-	hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
-	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
-	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
-	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
-	# ylims!(-75.5, -74)
-	
-	# Again, but with random symmetric bitstrings
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="valid noise", color=WONG[1])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[1])
-
-	# Add hardware values as horrizontal lines
-
-	# ========================= Dephasing noise =========================== #
-
-	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
-	
-	# Plot noisy data with fraction of depolarizing noise
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="depolarizing", color=WONG[2])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
-
-	# Again, but with postselection
-	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="dep.+post", color=WONG[3])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
-
-	# Yet again, but with configuration recovery
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="dep.+rec", color=WONG[4])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
-
-	# ========================= bitwise noise =========================== #
-	
-	# Plot noisy data with fraction of depolarizing noise
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "random_flips")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="bitwise", marker=:utriangle, color=WONG[5])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[5])
-
-	# Yet again, but with configuration recovery
-	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="bit.+rec", marker=:utriangle, color=WONG[6])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[6])
-
-	# Again, but with postselection
-	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
-	
-	# axislegend(ax, position=:lt)
-	Legend(fig[1,2], ax)
-	ax.xlabel = "k"
-	ax.ylabel = "E (Eh)"
-	fig
-end
-
-# ╔═╡ 2f73089c-615e-41d0-8971-356b1d393959
-begin
-	fig_e = Figure(size=(400,300))
-	ax_e = Axis(fig_e[1,1])
-
-	hlines!(ax, random_limit, linestyle=:dot, color=:blue, label="Tr[H]/2^n_q")
-	hlines!(ax_e, 0.0, linestyle=:dash, label="HF")
-	hlines!(ax_e, -74.93 - HF_ref_value, label="fez-post")
-	hlines!(ax_e, -74.95 - HF_ref_value, label="fez-rec")
-
-	# # Plot noisy data with fraction of depolarizing noise
-	# _d_e = subset(df, :post => p -> p .== false)
-	# sort!(_d_e, [:k])
-	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=false")
-	# errorbars!(ax_e, _d_e.k, _d_e.error, _d.E_std, whiskerwidth=8)
-
-	lines!(ax_e, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0) .- HF_ref_value, linestyle=:dot, label="expected")
-
-	# Again, but with postselection
-	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="valid", color=Makie.wong_colors()[3])
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[3])
-	
-	# Again, but with postselection
-	_d_e = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="deph+post", color=Makie.wong_colors()[2])
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[2])
-	
-	# Yet again, but with configuration recovery
-	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="deph+rec", color=Makie.wong_colors()[4])
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[4])
-
-	# Postselection on randomly flipped data
-	_d_e = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="flip+post", color=Makie.wong_colors()[6])
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[6])
-	
-	# Recovery configuration on randomly flipped data
-	_d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
-	sort!(_d_e, [:k])
-	scatterlines!(ax_e, _d_e.k, _d_e.error, label="flip+rec", color=Makie.wong_colors()[7])
-	errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[7])
-	
-	Legend(fig_e[1,2], ax_e, framevisible=false)
-
-
-	# _d_e = subset(df, :sampler => s -> s .== "fez")
-	# sort!(_d_e, [:k])
-	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="fez", color=Makie.wong_colors()[5])
-	# errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8, color=Makie.wong_colors()[5])
-	# axislegend(ax_e, position=:lt)
-	
-	# _d_e = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
-	# sort!(_d_e, [:k])
-	# scatterlines!(ax_e, _d_e.k, _d_e.error, label="postselect=true")
-	# errorbars!(ax_e, _d_e.k, _d_e.error, _d_e.E_std, whiskerwidth=8)
-	# axislegend(ax_e, position=:lt)
-
-	ax_e.xlabel = "k"
-	ax_e.ylabel = "E - E_HF (Eh)"
-	fig_e
-end
-
-# ╔═╡ eeb26c55-281c-41ef-aae6-8e484572c8ab
-begin
-	fig_shots = Figure()
-	ax_shots = Axis(fig_shots[1,1])
-
-	# hlines!(ax_shots, 100000, linestyle=:dash, label="Target")
-
-	
-	# Again, but with postselection
-	_d_shots = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
-	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="deph.")
-
-	# sort!(_d_shots, [:k])
-	# scatterlines!(ax_shots, _d_shots.k, (1.0 .- _d_shots.k) .* _d_shots.samples, label="noise_free")
-
-	# _d_shots = subset(df, :post => p -> p .== false, :sampler => s -> s .== "recovery")
-	# sort!(_d_shots, [:k])
-	# scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="recovery", color=Makie.wong_colors()[4])
-
-	_d_shots = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
-	sort!(_d_shots, [:k])
-	scatterlines!(ax_shots, _d_shots.k, _d_shots.actual_samples, label="bit.", color=Makie.wong_colors()[4])
-	
-	axislegend(ax_shots, position=:lb)
-
-	ax_shots.xlabel = "k"
-	ax_shots.ylabel = "Samples"
-	fig_shots
-end
-
 # ╔═╡ db16cb07-f7bc-41ce-8c28-87463b0dd875
 
 
@@ -234,7 +67,7 @@ end
 Makie.wong_colors()[2]
 
 # ╔═╡ e4f03676-5c3e-40d3-b6b0-1962a3a527fb
-docc = DataFrame(CSV.File("avg_occs.csv"))
+docc = DataFrame(CSV.File("avg_occs_DEV.csv"))
 
 # ╔═╡ bd3a4f2c-28fa-4e69-9da9-d6397ea88848
 docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
@@ -242,20 +75,23 @@ docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
 # ╔═╡ 54cf6054-75b9-492e-81ff-f78f08ffff6d
 @bind SAMPLER Select(unique(docc.sampler))
 
+# ╔═╡ 5426534e-4986-4702-b0bf-0bda2c1f508f
+@bind NOISE Select(unique(docc.noise))
+
 # ╔═╡ 06b00335-8493-47c9-ae9a-7cc65f745107
 @bind ROTATION Select(unique(docc.rotation))
 
 # ╔═╡ 1a109921-1327-45ce-a243-6d1e352930f5
-@bind POSTSELECT Select([true, false])
+@bind CORRECTION Select(unique(docc.correction))
 
 # ╔═╡ 1d19957b-c1cd-4528-a156-c21901da6e55
-function filter_occ(d, sampler, k_val, rot, postselect=false)
+function filter_occ(d, sampler, k_val, rot, correction="None")
 	d_exact = subset(
 		d,
 		:sampler => s -> s .== sampler,
 		:k => k -> k .== k_val,
 		:rotation => r -> r .== rot,
-		:post => p -> p .== postselect
+		:correction => p -> p .== correction
 	)
 	y = d_exact[1, :occs]
 	x = 1:length(y)
@@ -283,31 +119,280 @@ begin
 
 	# First, plot the exact case
 	x, y = filter_occ(docc, "exact", 0.0, ROTATION)
-	scatterlines!(ax_o, x, y, color=:black, linestyle=:dot, label="exact")
+	scatterlines!(ax_o, x, y, color=:red, linestyle=:dot, label="exact")
 
 	# Pre-filter the data
 	_d_pre = subset(
 		docc,
 		:rotation => r -> r .== ROTATION,
-		:sampler => s -> s .== SAMPLER
+		:sampler => s -> s .== SAMPLER,
+		:noise => n -> n .== NOISE
 	)
 
 	# Plot!
 	for k in sort(unique(_d_pre.k))
-		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION, POSTSELECT)
+		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION, CORRECTION)
 		scatterlines!(ax_o, x, y, color=COLORS[1 - k], label="k=$(round(k, digits=2))")
 	end
 	fig_occs[1,2] = Legend(fig_occs, ax_o, framevisible=false)
 	fig_occs
 end
 
-# ╔═╡ f396bcde-fa3c-4bb1-84e2-53f121207887
-subset(
-	docc,
-	:rotation => r -> r .== ROTATION,
-	:sampler => s -> s .== SAMPLER,
-	:post => p -> p .== true,
-)
+# ╔═╡ 0819c554-34ce-4d07-b31a-f3f31bca5976
+hardware = DataFrame(CSV.File("noisey_samples_DEV.csv"))
+
+# ╔═╡ fe0a3c28-ac2d-4f8c-a399-83d547125cb5
+subset!(hardware, :sampler => s -> s .== "hardware")
+
+# ╔═╡ db6b7acf-7884-4ae2-beb4-17decf9a62c9
+begin
+	h_raw = subset(hardware, :correction => c -> c .== "None").E
+    h_raw_std = subset(hardware, :correction => c -> c .== "None").E_std
+	println(mean(h_raw))
+	println(std(h_raw))
+	
+end
+
+# ╔═╡ 169a28a4-02b5-4991-a1c2-880bfa505f9a
+begin
+	h_post = subset(hardware, :correction => c -> c .== "postselect").E
+    h_post_std = subset(hardware, :correction => c -> c .== "postselect").E_std
+	println(mean(h_post))
+	println(std(h_post))
+end
+
+# ╔═╡ 0fff20b0-55f6-4a3a-be50-b3799d4cf227
+begin
+	h_rec = subset(hardware, :correction => c -> c .== "recovery").E
+    h_rec_std = subset(hardware, :correction => c -> c .== "recovery").E_std
+	println(mean(h_rec))
+	println(std(h_rec))
+end
+
+# ╔═╡ 9e12e835-059f-4756-93b1-b33d6b2cf354
+begin
+	h_irec = subset(hardware, :correction => c -> c .== "irecovery").E
+    h_irec_std = subset(hardware, :correction => c -> c .== "irecovery").E_std
+	println(mean(h_irec))
+	println(std(h_post))
+end
+
+# ╔═╡ 90cffe40-8283-41ca-9066-450afe00fcfc
+begin
+	fig_h = Figure(size=(400, 400))
+	ax_h = Axis(
+		fig_h[1,1],
+		xticks=([0.0, 1.0, 2.0, 3.0], ["raw", "postselect", "recovery", "i-recovery"]),
+		ylabel="E (Eh)"
+	)
+	jitter = (rand(length(h_rec)) .- 0.5) * 0.4
+	z = zeros(length(h_rec))
+
+	# Plot the reference values
+	hlines!(ax_h, HF_ref_value, label="HF", color=:green, linestyle=:dash)
+	hlines!(ax_h, FCI_ref_value, label="FCI", color=:red, linestyle=:dash)
+
+	# Plot the raw values
+	scatter!(ax_h, z .+ 0 + jitter, h_raw, color=WONG[1])
+	errorbars!(ax_h, z .+ 0 + jitter, h_raw, h_raw_std, whiskerwidth=8, color=WONG[1])
+
+	# Plot the postselect values
+	scatter!(ax_h, z .+ 1 + jitter, h_post, color=WONG[2])
+	errorbars!(ax_h, z .+ 1 + jitter, h_post, h_post_std, whiskerwidth=8, color=WONG[2])
+
+	# Plot the raw values
+	scatter!(ax_h, z .+ 2 + jitter, h_rec, color=WONG[3])
+	errorbars!(ax_h, z .+ 2 + jitter, h_rec, h_irec_std, whiskerwidth=8, color=WONG[3])
+
+	# # Plot the raw values
+	scatter!(ax_h, z .+ 3 + jitter, h_irec, color=WONG[4])
+	errorbars!(ax_h, z .+ 3 + jitter, h_irec, h_irec_std, whiskerwidth=8, color=WONG[4])
+
+	# Legend(fig_h[1,2], ax_h)
+	fig_h
+end
+
+# ╔═╡ 1eb6efa0-f857-44af-9c70-eaba774be770
+# ╠═╡ disabled = true
+#=╠═╡
+begin
+	fig = Figure(size=(700,500))
+	ax = Axis(fig[1,1])
+
+	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
+	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
+	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
+
+	hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
+	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
+	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
+	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
+	# ylims!(-75.5, -74)
+	
+	# Again, but with random symmetric bitstrings
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "valid_noise")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="valid noise", color=WONG[1])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[1])
+
+	# Add hardware values as horrizontal lines
+
+	# ========================= Dephasing noise =========================== #
+
+	# lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
+	
+	# Plot noisy data with fraction of depolarizing noise
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "simulator")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="depolarizing", color=WONG[2])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
+
+	# Again, but with postselection
+	_d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "simulator")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+post", color=WONG[3])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
+
+	# Yet again, but with configuration recovery
+	_d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "sim_recovery")
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+rec", color=WONG[4])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
+
+	# ========================= bitwise noise =========================== #
+	
+	# # Plot noisy data with fraction of depolarizing noise
+	# _d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "random_flips")
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="bitwise", marker=:utriangle, color=WONG[5])
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[5])
+
+	# # Yet again, but with configuration recovery
+	# _d = subset(df, :post => p -> p .== false, :sampler => s -> s .== "flip_recovery")
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="bit.+rec", marker=:utriangle, color=WONG[6])
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[6])
+
+	# # Again, but with postselection
+	# _d = subset(df, :post => p -> p .== true, :sampler => s -> s .== "random_flips")
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
+	
+	# axislegend(ax, position=:lt)
+	Legend(fig[1,2], ax)
+	ax.xlabel = "k"
+	ax.ylabel = "E (Eh)"
+	fig
+end
+  ╠═╡ =#
+
+# ╔═╡ 18b7837a-c2e3-4f80-aed7-101b26adff07
+begin
+	fig = Figure(size=(700,500))
+	ax = Axis(fig[1,1])
+
+	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
+	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
+	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
+
+	hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
+	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
+	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
+	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
+	# ylims!(-75.5, -74)
+	
+	# Again, but with random symmetric bitstrings
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "valid",
+		:correction => c -> c .== "None",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="valid noise", color=WONG[1])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[1])
+
+	# Add hardware values as horrizontal lines
+
+	# ========================= Dephasing noise =========================== #
+
+	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
+	
+	# Plot noisy data with fraction of depolarizing noise
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "depolarizing",
+		:correction => c -> c .== "None",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="depolarizing", color=WONG[2])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
+
+	# Again, but with postselection
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "depolarizing",
+		:correction => c -> c .== "postseelct",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+post", color=WONG[3])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
+
+	# Yet again, but with configuration recovery
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "depolarizing",
+		:correction => c -> c .== "recovery",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="dep.+rec", color=WONG[4])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
+
+	# ========================= bitwise noise =========================== #
+	
+	# Plot noisy data with fraction of depolarizing noise
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "readout",
+		:correction => c -> c .== "recovery",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="bitwise", marker=:utriangle, color=WONG[5])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[5])
+
+	# Yet again, but with configuration recovery
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "readout",
+		:correction => c -> c .== "recovery",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="bit.+rec", marker=:utriangle, color=WONG[6])
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[6])
+
+	# Again, but with postselection
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "readout",
+		:correction => c -> c .== "recovery",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
+
+	# axislegend(ax, position=:lt)
+	Legend(fig[1,2], ax)
+	ax.xlabel = "k"
+	ax.ylabel = "E (Eh)"	
+	fig
+end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -317,6 +402,7 @@ CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 ColorSchemes = "35d6a980-a343-548e-a6ea-1d62b119f2f4"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
 PlutoUI = "7f904dfe-b85e-4ff6-b463-dae2292396a8"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [compat]
 CSV = "~0.10.16"
@@ -332,7 +418,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.12.6"
 manifest_format = "2.0"
-project_hash = "a21366d853be887acdafd86ae2bd219953236986"
+project_hash = "5fe23dfdbe39612ecdeda3307bc5ed5c6b6bf028"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -2024,25 +2110,32 @@ version = "4.1.0+0"
 # ╠═9c51a794-c0cc-4142-b58a-93cede5a8dcc
 # ╠═10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 # ╠═4539c3cd-50e8-475f-89fc-fc8161e82cce
+# ╠═623e4769-26a7-45d8-b0dc-30870ee0cedf
 # ╠═d6dfef5c-dbdb-49da-a4c3-7bc4a4965baf
 # ╠═6dc1faae-25f1-4815-b0b0-07a2185181cc
 # ╠═b1fb4ef1-545d-43f1-a5f1-780854a0a821
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
+# ╠═18b7837a-c2e3-4f80-aed7-101b26adff07
 # ╠═1eb6efa0-f857-44af-9c70-eaba774be770
 # ╠═28799436-31a0-42db-a61d-4c76066b4d57
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
-# ╠═2f73089c-615e-41d0-8971-356b1d393959
-# ╠═eeb26c55-281c-41ef-aae6-8e484572c8ab
 # ╠═db16cb07-f7bc-41ce-8c28-87463b0dd875
 # ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
 # ╠═e4f03676-5c3e-40d3-b6b0-1962a3a527fb
 # ╠═bd3a4f2c-28fa-4e69-9da9-d6397ea88848
 # ╠═54cf6054-75b9-492e-81ff-f78f08ffff6d
+# ╠═5426534e-4986-4702-b0bf-0bda2c1f508f
 # ╠═06b00335-8493-47c9-ae9a-7cc65f745107
 # ╠═1a109921-1327-45ce-a243-6d1e352930f5
 # ╠═1d19957b-c1cd-4528-a156-c21901da6e55
 # ╠═be89f1e7-fc6a-4ed4-8a91-e21805446dc5
-# ╠═f396bcde-fa3c-4bb1-84e2-53f121207887
+# ╠═0819c554-34ce-4d07-b31a-f3f31bca5976
+# ╠═fe0a3c28-ac2d-4f8c-a399-83d547125cb5
+# ╠═db6b7acf-7884-4ae2-beb4-17decf9a62c9
+# ╠═169a28a4-02b5-4991-a1c2-880bfa505f9a
+# ╠═0fff20b0-55f6-4a3a-be50-b3799d4cf227
+# ╠═9e12e835-059f-4756-93b1-b33d6b2cf354
+# ╠═90cffe40-8283-41ca-9066-450afe00fcfc
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002

@@ -283,8 +283,9 @@ def _energy_BitArray(vec, sample, *, square=False):
         term_samples = term_samples**2
 
     E = np.mean(term_samples)
-    E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
-    return E, E_std
+    # E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
+    E_var = np.std(term_samples) ** 2 # / (sample.num_shots - 1)
+    return E, E_var
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
     bits = np.flip(bits, axis=1)  # Convert from hardware ordering
@@ -296,9 +297,9 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
     E = np.average(term_samples, weights=w)
 
     # Manually implement std
-    E_std = np.average((term_samples - E)**2, weights=w)
-    E_std /= (counts - 1)
-    return E, E_std
+    E_var = np.average((term_samples - E)**2, weights=w)
+    # E_std /= (counts - 1)
+    return E, E_var
 
 
 def calculate_energy(H, _norb, samples: list[BitArray]):

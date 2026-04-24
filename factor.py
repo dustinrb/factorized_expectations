@@ -8,7 +8,7 @@ from local_subs import (
     recompute_hf_energy,
     optimal_shot_allocation,
 )
-from circuits import calculate_energy
+from circuits import calculate_energy, calculate_energy_ref, one_norm
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
 from qiskit.primitives import BitArray
@@ -78,10 +78,20 @@ print("# circuites:", H["ng"] + 1)
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
+# Before we begin let's calculate the maximum STD we can expect.
+var_max = np.zeros(len(S)) # Do it term by term. Add together at the end
+
+var_max[0] = 4 * one_norm(H["eta"]) ** 2 # eq. 5
+for i, xi in enumerate(H["xi"], start=1):
+    var_max[i] = 16 * one_norm(xi) ** 4 # eq. 6
+
+std_max = np.sqrt(var_max[0] + 0.5 * np.sum(var_max[1:]))
+print("MAX STD =", std_max)
+
 # Calculate the ideal orbital occs for each rotation
 occ_file = open(f"avg_occs{file_prefix}.csv", "w")
 base_occs = [list(range(nele[0])), list(range(nele[1]))]
-print("sampler", "noise", "recovery", "k", "rotation", *[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
+print("sampler", "noise", "correction", "k", "rotation", *[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
 
 for i, R in enumerate([H["U0"]] + H["Ug"]):
     rdm1_HF = ffsim.slater_determinant_rdms(norb, base_occs)
@@ -111,13 +121,13 @@ def record_occs(
             nshots = bits.num_shots
             bits = bits.to_bool_array()
             occs = (bits).sum(axis=0) / nshots
-            occs = np.flip(occs)
         else:
             nshots = bits[2]
             freq = bits[1]
             bits = bits[0]
             occs = (bits * freq[:, np.newaxis]).sum(axis=0)
-        print(sampler, noise, correction, k, nshots, i, *occs, sep=",", file=occ_file)
+        occs = np.flip(occs) # Flip to non-hardware order
+        print(sampler, noise, correction, k, i, *occs, sep=",", file=occ_file)
 
 # Configure the logging file
 samples_file = open(f"noisey_samples{file_prefix}.csv", "w")
@@ -182,17 +192,47 @@ rec_methods = [
 ]
 
 
-# Provide empty bit strings. See what we get
 void_sample = []
 for _S in S:
     nsamp = max(int(_S), 1000)
     _samples = np.zeros((int(nsamp), norb*2), dtype=bool)
     void_sample.append(BitArray.from_bool_array(_samples))
 
+
+# sim_sample = sample_simulator(norb, nele, or_list, S)
+# noise_sample = apply_readout_noise(sim_sample, 0.8)
+# rec_sample = recovery(noise_sample, H, recovery_fn=rci)
+# sim2_sample = recovery(sim_sample, H, recovery_fn=rci)
+# post_sample = postselect(sim_sample, H)
+
+# sim = sim_sample[0].to_bool_array()
+# sim2 = sim2_sample[0][0] * sim2_sample[0][1][:, np.newaxis]
+# rec = rec_sample[0][0] * rec_sample[0][1][:, np.newaxis]
+# post = post_sample[0].to_bool_array()
+
+# sim = sim.sum(axis=0) / sim.sum()
+# sim2 = sim2.sum(axis=0) / sim2.sum()
+# rec = rec.sum(axis=0) / rec.sum()
+# post = post.sum(axis=0) / post.sum()
+
+# record(sim_sample, sampler="raw")
+# record(sim2_sample, sampler="rec")
+# record(post_sample, sampler="post")
+
+# breakpoint()
+# 1
+# exit()
+
+# =====================================================================
+# Provide empty bit strings. See what we get
+# =====================================================================
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(void_sample), sampler="void", correction=rec_name)
 
+
+# =====================================================================
 # Provide some simulated samples and do the product of noise/recovery
+# =====================================================================
 sim_sample = sample_simulator(norb, nele, or_list, S)
 for ((noise, noise_fn), (rec_name, rec_fn), k) in product(noise_models, rec_methods, k_vals):
     # Add some exceptions to speed things up
@@ -202,7 +242,17 @@ for ((noise, noise_fn), (rec_name, rec_fn), k) in product(noise_models, rec_meth
     rec_samples = rec_fn(noisy_samples)
     record(rec_samples, sampler="simulated", correction=rec_name, noise=noise, k=k)
 
+    # if isinstance(rec_samples[0], BitArray):
+    #     samps = []
+    #     for samp in noisy_samples:
+    #         bs, prob = sqd_counts.bit_array_to_arrays(samp)
+    #         samps.append((bs, prob, samp.num_shots))
+        
+    #     record(rec_samples, sampler="simulated2", correction=rec_name, noise=noise, k=k)
+
+# =====================================================================
 # Do run hardware jobs!
+# =====================================================================
 service = QiskitRuntimeService()
 
 backend = service.least_busy(
@@ -213,7 +263,7 @@ backend = service.least_busy(
 )
 
 job_names = [f"water_10e-5-{i}" for i in range(10)]
-job_names += ["test_run", "workload_run"]
+# job_names += ["test_run", "workload_run"]
 for jn in job_names:
     try:
         samples = sample_hardware(
@@ -226,4 +276,3 @@ for jn in job_names:
     for rec_name, rec_fn in rec_methods:
         record(rec_fn(samples), sampler="hardware", correction=rec_name)
 
-exit()

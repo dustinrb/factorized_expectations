@@ -27,10 +27,15 @@ def noise_mask(sample: BitArray, k):
     # First calculate how many
     nrandom = sample.num_shots * k
     nrandom = np.ceil(nrandom) if np.random.rand() < k else np.floor(nrandom)
-    nrandom = int(nrandom)
+    nrandom = int(np.rint(nrandom))
     assert nrandom <= sample.num_shots
-
-    mask = np.random.choice(range(0, sample.num_shots), nrandom)
+    assert (k != 1.0) or (nrandom == sample.num_shots), f"k==1 but we keep {nrandom}/{sample.num_shots}"
+    
+    mask = np.random.choice(
+        range(0, sample.num_shots),
+        nrandom,
+        replace=False
+    )
     return nrandom, mask
 
 
