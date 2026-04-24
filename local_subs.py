@@ -1,13 +1,10 @@
-from turtle import back
 from typing import Literal
 
 import ffsim
 import numpy as np
-import qiskit_addon_sqd as sqd
 from ffsim.states.bitstring import BitstringType
-from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
+from pyscf import ao2mo
 from qiskit.primitives import BitArray
-from qiskit_ibm_runtime.qiskit_runtime_service import QiskitRuntimeService
 from scipy import linalg as LA
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 
@@ -265,9 +262,8 @@ def sample_simulator(
         job = sampler.run(pubs)
     elif backend == "submit":
         raise Exception("TESTING! Do not want to submit again!") # DEBUG!!!
-        from qiskit import QuantumCircuit
         from qiskit.transpiler import generate_preset_pass_manager
-        from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
+        from qiskit_ibm_runtime import QiskitRuntimeService
         service = QiskitRuntimeService()
         backend = service.least_busy(
             operational=True,
@@ -296,7 +292,7 @@ def sample_simulator(
         raise Exception("Jobs have been submitted! Just wait for them to finish")
     else:
         # Assume the backend is a session ID
-        from qiskit_ibm_runtime import QiskitRuntimeService, Sampler, Batch
+        from qiskit_ibm_runtime import QiskitRuntimeService
         service = QiskitRuntimeService()
         job = service.job(backend) # This is a kludge
         if not job.done():

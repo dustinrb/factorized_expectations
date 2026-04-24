@@ -1,5 +1,5 @@
 import numpy as np
-from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
+from pyscf import scf, tools
 from local_subs import (
     extract_hamiltonian,
     cholesky_decomposition,
@@ -9,7 +9,6 @@ from local_subs import (
     calculate_energy,
     calculate_energy_ref,
 )
-from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from itertools import product
 from qiskit.primitives import BitArray
 import ffsim

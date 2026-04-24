@@ -1,5 +1,4 @@
-import numpy as np
-from pyscf import gto, scf, mcscf, ao2mo, tools, fci, cc, mp, ci
+from pyscf import scf, tools
 from local_subs import (
     extract_hamiltonian,
     cholesky_decomposition,
@@ -7,7 +6,6 @@ from local_subs import (
     optimal_shot_allocation,
     sample,
 )
-from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump"

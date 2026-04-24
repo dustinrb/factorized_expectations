@@ -1,11 +1,9 @@
 
 import ffsim
 import numpy as np
-import qiskit_addon_sqd as sqd
 from ffsim.states.bitstring import BitstringType
-from pyscf import ao2mo, cc, ci, fci, gto, mcscf, mp, scf, tools
+from pyscf import ao2mo
 from qiskit.primitives import BitArray
-from qiskit_ibm_runtime.qiskit_runtime_service import QiskitRuntimeService
 from scipy import linalg as LA
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 import logging
@@ -263,15 +261,6 @@ def calculate_energy_ref(H, norb, samples: list[list[str]]):
     # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
     return terms, E
 
-def _energy_BitArray(vec, sample, *, square=False):
-    bits = sample.to_bool_array()
-    bits = np.flip(bits, axis=1)  # Convert from hardware ordering
-    bits = bits.astype(float)
-
-    term_samples = vec @ bits.T
-    if square:
-        term_samples = term_samples**2
-    return term_samples
 
 def _energy_BitArray(vec, sample, *, square=False):
     bits = sample.to_bool_array()
@@ -286,6 +275,7 @@ def _energy_BitArray(vec, sample, *, square=False):
     # E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
     E_var = np.std(term_samples) ** 2 # / (sample.num_shots - 1)
     return E, E_var
+
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
     bits = np.flip(bits, axis=1)  # Convert from hardware ordering

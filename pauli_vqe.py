@@ -1,11 +1,7 @@
-from qiskit.visualization.pass_manager_visualization import pass_manager_drawer
-import pyscf
 from local_subs import *
 import ffsim
 import numpy as np
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
-from qiskit_nature.units import DistanceUnit
-from qiskit_nature.second_q.drivers import PySCFDriver
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump"
