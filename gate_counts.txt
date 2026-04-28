@@ -1,0 +1,108 @@
+two qubits 12
+total_depth 45
+size 390
+ops OrderedDict({'sx': 158, 'rz': 143, 'cz': 64, 'measure': 14, 'x': 11, 'barrier': 1})
+two qubits 12
+total_depth 47
+size 427
+ops OrderedDict({'sx': 164, 'rz': 155, 'cz': 72, 'x': 22, 'measure': 14, 'barrier': 1})
+two qubits 10
+total_depth 42
+size 357
+ops OrderedDict({'sx': 146, 'rz': 131, 'cz': 56, 'measure': 14, 'x': 10, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 411
+ops OrderedDict({'sx': 167, 'rz': 157, 'cz': 64, 'measure': 14, 'x': 9, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 408
+ops OrderedDict({'sx': 174, 'rz': 146, 'cz': 68, 'measure': 14, 'x': 6, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 432
+ops OrderedDict({'sx': 166, 'rz': 162, 'cz': 68, 'x': 22, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 499
+ops OrderedDict({'sx': 196, 'rz': 180, 'cz': 80, 'x': 29, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 58
+size 414
+ops OrderedDict({'sx': 169, 'rz': 153, 'cz': 64, 'x': 14, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 490
+ops OrderedDict({'sx': 196, 'rz': 178, 'cz': 80, 'x': 22, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 54
+size 437
+ops OrderedDict({'sx': 171, 'rz': 160, 'cz': 76, 'x': 16, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 52
+size 354
+ops OrderedDict({'sx': 146, 'rz': 120, 'cz': 60, 'x': 14, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 53
+size 478
+ops OrderedDict({'sx': 192, 'rz': 178, 'cz': 80, 'x': 14, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 51
+size 341
+ops OrderedDict({'sx': 138, 'rz': 126, 'cz': 52, 'measure': 14, 'x': 11, 'barrier': 1})
+two qubits 14
+total_depth 55
+size 373
+ops OrderedDict({'sx': 149, 'rz': 137, 'cz': 60, 'measure': 14, 'x': 13, 'barrier': 1})
+two qubits 14
+total_depth 51
+size 353
+ops OrderedDict({'sx': 149, 'rz': 118, 'cz': 64, 'measure': 14, 'x': 8, 'barrier': 1})
+two qubits 14
+total_depth 56
+size 498
+ops OrderedDict({'sx': 204, 'rz': 180, 'cz': 80, 'x': 20, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 57
+size 344
+ops OrderedDict({'sx': 138, 'rz': 126, 'cz': 56, 'measure': 14, 'x': 10, 'barrier': 1})
+two qubits 14
+total_depth 51
+size 401
+ops OrderedDict({'sx': 162, 'rz': 145, 'cz': 68, 'measure': 14, 'x': 12, 'barrier': 1})
+two qubits 14
+total_depth 58
+size 368
+ops OrderedDict({'sx': 154, 'rz': 136, 'cz': 56, 'measure': 14, 'x': 8, 'barrier': 1})
+two qubits 14
+total_depth 53
+size 365
+ops OrderedDict({'sx': 148, 'rz': 127, 'cz': 64, 'measure': 14, 'x': 12, 'barrier': 1})
+two qubits 14
+total_depth 60
+size 415
+ops OrderedDict({'sx': 170, 'rz': 153, 'cz': 68, 'measure': 14, 'x': 10, 'barrier': 1})
+two qubits 14
+total_depth 52
+size 312
+ops OrderedDict({'sx': 124, 'rz': 117, 'cz': 48, 'measure': 14, 'x': 9, 'barrier': 1})
+two qubits 14
+total_depth 53
+size 401
+ops OrderedDict({'sx': 161, 'rz': 143, 'cz': 68, 'x': 15, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 55
+size 442
+ops OrderedDict({'sx': 177, 'rz': 160, 'cz': 72, 'x': 19, 'measure': 14, 'barrier': 1})
+two qubits 15
+total_depth 65
+size 417
+ops OrderedDict({'sx': 170, 'rz': 155, 'cz': 66, 'measure': 14, 'x': 12, 'barrier': 1})
+two qubits 14
+total_depth 58
+size 436
+ops OrderedDict({'sx': 167, 'rz': 160, 'cz': 76, 'x': 19, 'measure': 14, 'barrier': 1})
+two qubits 14
+total_depth 53
+size 421
+ops OrderedDict({'sx': 169, 'rz': 156, 'cz': 72, 'measure': 14, 'x': 10, 'barrier': 1})
