@@ -274,7 +274,8 @@ def _energy_BitArray(vec, sample, *, square=False):
     E = np.mean(term_samples)
     # E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
     E_var = np.std(term_samples) ** 2 # / (sample.num_shots - 1)
-    return E, E_var
+    uncertanty2 = E_var / sample.num_shots
+    return E, uncertanty2
 
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
@@ -288,11 +289,12 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
 
     # Manually implement std
     E_var = np.average((term_samples - E)**2, weights=w)
+    uncertanty2 = E_var / counts
     # E_std /= (counts - 1)
-    return E, E_var
+    return E, uncertanty2
 
 
-def calculate_energy(H, _norb, samples: list[BitArray]):
+def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
     # Terms provide mean and STD of data
     terms = np.zeros((len(samples), 2))
 
@@ -328,6 +330,3 @@ def calculate_energy(H, _norb, samples: list[BitArray]):
     E[1] = np.sqrt(E[1])
 
     return terms, E
-
-
-
