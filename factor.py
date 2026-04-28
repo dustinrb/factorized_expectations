@@ -1,21 +1,30 @@
-from noise_models import apply_readout_noise, apply_depolarizing_noise, apply_vaild_noise
-from sampling import sample_hardware, sample_simulator
-import numpy as np
-from pyscf import scf, tools
-from local_subs import (
-    extract_hamiltonian,
-    cholesky_decomposition,
-    recompute_hf_energy,
-    optimal_shot_allocation,
-)
-from circuits import calculate_energy, one_norm
+from collections import defaultdict
+from copy import deepcopy
 from itertools import product
-from qiskit.primitives import BitArray
+
 import ffsim
-from recovery import recovery, postselect
+import numpy as np
 import numpy.linalg as LA
-from recovery import recover_configurations_individal as rci
+import numpy.typing as npt
+from pyscf import scf, tools
+from qiskit.primitives import BitArray
 from qiskit_ibm_runtime import QiskitRuntimeService
+
+from circuits import calculate_energy, one_norm
+from local_subs import (
+    cholesky_decomposition,
+    extract_hamiltonian,
+    optimal_shot_allocation,
+    recompute_hf_energy,
+)
+from noise_models import (
+    apply_depolarizing_noise,
+    apply_readout_noise,
+    apply_vaild_noise,
+)
+from recovery import postselect, recovery
+from recovery import recover_configurations_individal as rci
+from sampling import sample_hardware, sample_simulator
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -76,11 +85,11 @@ print("# circuites:", H["ng"] + 1)
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
 # Before we begin let's calculate the maximum STD we can expect.
-var_max = np.zeros(len(S)) # Do it term by term. Add together at the end
+var_max = np.zeros(len(S))  # Do it term by term. Add together at the end
 
-var_max[0] = 4 * one_norm(H["eta"]) ** 2 # eq. 5
+var_max[0] = 4 * one_norm(H["eta"]) ** 2  # eq. 5
 for i, xi in enumerate(H["xi"], start=1):
-    var_max[i] = 16 * one_norm(xi) ** 4 # eq. 6
+    var_max[i] = 16 * one_norm(xi) ** 4  # eq. 6
 
 std_max = np.sqrt(var_max[0] + 0.5 * np.sum(var_max[1:]))
 print("MAX STD =", std_max)
@@ -88,47 +97,147 @@ print("MAX STD =", std_max)
 # Calculate the ideal orbital occs for each rotation
 occ_file = open(f"avg_occs{file_prefix}.csv", "w")
 base_occs = [list(range(nele[0])), list(range(nele[1]))]
-print("sampler", "noise", "correction", "k", "rotation", *[str(i + 1) for i in range(norb*2)], sep=",", file=occ_file)
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rotation",
+    "too_small",
+    "too_big",
+    "nshots",
+    *[str(i + 1) for i in range(norb * 2)],
+    sep=",",
+    file=occ_file,
+)
+
+post_file = open(f"post_error{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rotation",
+    "error",
+    "freq",
+    sep=",",
+    file=post_file,
+)
 
 for i, R in enumerate([H["U0"]] + H["Ug"]):
     rdm1_HF = ffsim.slater_determinant_rdms(norb, base_occs)
-    rdm1 = ffsim.slater_determinant_rdms(
-        norb,
-        base_occs,
-        orbital_rotation=R.T.conj()
-    )
+    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R.T.conj())
 
     # Return only the real portion of the diagonal
     occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
-    H["occ_exact"].append(occs) # Flip to put in qubit ordering. Save for later
-    print("exact", None, None, 0, i, *occs, sep=",", file=occ_file)
+    H["occ_exact"].append(occs)  # Flip to put in qubit ordering. Save for later
+    print("exact", None, None, 0, i, 0.0, 0.0, 0.0, *occs, sep=",", file=occ_file)
 
-def record_occs(    
+
+def record_occs(
     samples: list[BitArray] | list[tuple],
     sampler: str,
     k: float = 0.0,
     noise: str | None = None,
     correction: str | None = None,
-    print_res:bool = True,
+    target_ele: int = 10,  # This should not be hardcoded :shrug:
+    print_res: bool = True,
 ):
     # NOTE: Copied from above. Make fn!!!
     # Now let's analyze our average occs
     for i, bits in enumerate(samples):
         if isinstance(bits, BitArray):
             nshots = bits.num_shots
+            freq = None
             bits = bits.to_bool_array()
             occs = (bits).sum(axis=0) / nshots
+
+            nele = bits.sum(axis=1)
+            too_small = (nele < target_ele).sum() / nshots
+            too_big = (nele > target_ele).sum() / nshots
         else:
             nshots = bits[2]
             freq = bits[1]
             bits = bits[0]
             occs = (bits * freq[:, np.newaxis]).sum(axis=0)
-        occs = np.flip(occs) # Flip to non-hardware order
-        print(sampler, noise, correction, k, i, *occs, sep=",", file=occ_file)
+
+            nele = bits.sum(axis=1)
+            too_small = ((nele < target_ele) * freq).sum()
+            too_big = ((nele > target_ele) * freq).sum()
+
+        record_post_error(bits, nshots, i, freq, sampler=sampler, k=k, noise=noise, correction=correction)
+        occs = np.flip(occs)  # Flip to non-hardware order
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            i,
+            too_small,
+            too_big,
+            nshots,
+            *occs,
+            sep=",",
+            file=occ_file,
+        )
+
+def record_post_error(
+    bits,
+    nshots: int,
+    rotation: int,
+    freq = None,
+    sampler=None,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+    target_ele: int = 10,  # This should not be hardcoded :shrug:
+):
+    nele = bits.sum(axis=1)
+    ele_error = nele - target_ele
+    # Best effor integer conversion lol
+    ele_error = np.rint(ele_error).astype(int)
+
+    # The weigting making this difficult lol. Not the most efficient but it should work
+    counts = defaultdict(int)
+    if freq is None:
+        for (e) in ele_error:
+            counts[e] += 1 / nshots
+    else:
+        for (e, w) in zip(ele_error, freq):
+            counts[e] += w
+
+    # assert np.abs(sum(counts.values()) - 1.0) < 1e-3
+
+    for (e, w) in counts.items():
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            rotation,
+            e,
+            w,
+            sep=",",
+            file=post_file,
+        )
+
 
 # Configure the logging file
 samples_file = open(f"noisey_samples{file_prefix}.csv", "w")
-print("sampler", "noise", "correction", "k", "actual_samples", "E", "E_std", "body1", "body2", sep=",", file=samples_file)
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "actual_samples",
+    "E",
+    "E_std",
+    "body1",
+    "body2",
+    sep=",",
+    file=samples_file,
+)
+
 
 def record_energy(
     samples: list[BitArray] | list[tuple],
@@ -136,7 +245,7 @@ def record_energy(
     k: float = 0.0,
     noise: str | None = None,
     correction: str | None = None,
-    print_res:bool = True,
+    print_res: bool = True,
 ):
     """
     Given a set of samples, calculate the energy and record to the CSV file
@@ -151,10 +260,26 @@ def record_energy(
     else:
         nsamples = np.sum([s[2] for s in samples])
 
-    print(sampler, noise, correction, k, nsamples, E[0], E[1], body_1, body_2, sep=",", file=samples_file)
+    record_terms(terms, nsamples, sampler, k, noise, correction)
+
+    print(
+        sampler,
+        noise,
+        correction,
+        k,
+        nsamples,
+        E[0],
+        E[1],
+        body_1,
+        body_2,
+        sep=",",
+        file=samples_file,
+    )
 
     if print_res:
-        print(f"Settings:\n  sampler: {sampler}\n  noise: {noise}\n  correction: {correction}\n  k: {k}")
+        print(
+            f"Settings:\n  sampler: {sampler}\n  noise: {noise}\n  correction: {correction}\n  k: {k}"
+        )
         print(f"E = {E[0]: .5f} +/- {E[1]:.5f}")
         print("#Samples:", nsamples)
         print("terms:")
@@ -163,10 +288,50 @@ def record_energy(
         print()
 
 
+# Configure the term contribution logging
+terms_file = open(f"terms{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "actual_samples",
+    *[f"t{i + 1}" for i in range(len(S))],
+    *[f"t{i + 1}_std" for i in range(len(S))],
+    sep=",",
+    file=terms_file,
+)
+
+
+def record_terms(
+    terms: npt.NDArray[float],
+    nsamples: int,
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+):
+    """
+    Given a set of samples, calculate the energy and record to the CSV file
+    """
+    print(
+        sampler,
+        noise,
+        correction,
+        k,
+        nsamples,
+        *terms[:, 0],
+        *terms[:, 1],
+        sep=",",
+        file=terms_file,
+    )
+
+
 def record(*args, **kwargs):
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
-    
+
+
 norb = H["norb"]
 nela = H["nele"][0]
 or_list = [H["U0"]] + H["Ug"]
@@ -174,55 +339,37 @@ or_list = [np.dot(LA.inv(R), mf_as.mo_coeff) for R in or_list]
 
 # Create noise models
 noise_models = [
-    (None, lambda s,k: s),
-    ('readout', lambda s,k: apply_readout_noise(s, k)),
-    ('depolarizing', lambda s,k: apply_depolarizing_noise(s, k)),
-    ('valid', lambda s,k: apply_vaild_noise(s, k, norb, nele)),
+    (None, lambda s, k: s),
+    ("readout", lambda s, k: apply_readout_noise(s, k)),
+    ("depolarizing", lambda s, k: apply_depolarizing_noise(s, k)),
+    ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
 ]
 
 # Create recovery functions
 rec_methods = [
-    (None, lambda s: s), # Noop
-    ('postselect', lambda s: postselect(s, H)),
-    ('recovery', lambda s: recovery(s, H)),
-    ('irecovery', lambda s: recovery(s, H, recovery_fn=rci)),
+    (None, lambda s: s),  # Noop
+    ("postselect", lambda s: postselect(s, H)),
+    ("recovery", lambda s: recovery(s, H)),
+    ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
 
-
-void_sample = []
-for _S in S:
-    nsamp = max(int(_S), 1000)
-    _samples = np.zeros((int(nsamp), norb*2), dtype=bool)
-    void_sample.append(BitArray.from_bool_array(_samples))
-
-
-# sim_sample = sample_simulator(norb, nele, or_list, S)
-# noise_sample = apply_readout_noise(sim_sample, 0.8)
-# rec_sample = recovery(noise_sample, H, recovery_fn=rci)
-# sim2_sample = recovery(sim_sample, H, recovery_fn=rci)
-# post_sample = postselect(sim_sample, H)
-
-# sim = sim_sample[0].to_bool_array()
-# sim2 = sim2_sample[0][0] * sim2_sample[0][1][:, np.newaxis]
-# rec = rec_sample[0][0] * rec_sample[0][1][:, np.newaxis]
-# post = post_sample[0].to_bool_array()
-
-# sim = sim.sum(axis=0) / sim.sum()
-# sim2 = sim2.sum(axis=0) / sim2.sum()
-# rec = rec.sum(axis=0) / rec.sum()
-# post = post.sum(axis=0) / post.sum()
-
-# record(sim_sample, sampler="raw")
-# record(sim2_sample, sampler="rec")
-# record(post_sample, sampler="post")
-
-# breakpoint()
-# 1
-# exit()
+# =====================================================================
+# Do a reference noise-free calcualtion with many samples
+# =====================================================================
+S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e7)
+sim_sample = sample_simulator(norb, nele, or_list, S_ref)
+record(sim_sample, sampler="sampler_high")
 
 # =====================================================================
 # Provide empty bit strings. See what we get
 # =====================================================================
+void_sample = []
+for _S in S:
+    nsamp = max(int(_S), 1000)
+    _samples = np.zeros((int(nsamp), norb * 2), dtype=bool)
+    void_sample.append(BitArray.from_bool_array(_samples))
+
+
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(void_sample), sampler="void", correction=rec_name)
 
@@ -231,7 +378,9 @@ for rec_name, rec_fn in rec_methods:
 # Provide some simulated samples and do the product of noise/recovery
 # =====================================================================
 sim_sample = sample_simulator(norb, nele, or_list, S)
-for ((noise, noise_fn), (rec_name, rec_fn), k) in product(noise_models, rec_methods, k_vals):
+for (noise, noise_fn), (rec_name, rec_fn), k in product(
+    noise_models, rec_methods, k_vals
+):
     # Add some exceptions to speed things up
     if rec_methods is None and k != 0.0:
         continue
@@ -244,7 +393,7 @@ for ((noise, noise_fn), (rec_name, rec_fn), k) in product(noise_models, rec_meth
     #     for samp in noisy_samples:
     #         bs, prob = sqd_counts.bit_array_to_arrays(samp)
     #         samps.append((bs, prob, samp.num_shots))
-        
+
     #     record(rec_samples, sampler="simulated2", correction=rec_name, noise=noise, k=k)
 
 # =====================================================================
@@ -259,17 +408,27 @@ backend = service.least_busy(
     filters=lambda x: x.configuration().processor_type["family"] == "Heron",
 )
 
+agg_sample = []
 job_names = [f"water_10e-5-{i}" for i in range(10)]
 # job_names += ["test_run", "workload_run"]
 for jn in job_names:
     try:
-        samples = sample_hardware(
-            jn, norb, nele, or_list, S, backend=backend
-        )
+        samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend)
     except:
         continue
+
+    # Aggregate the samples for one final analysis
+    for i, s in enumerate(samples):
+        try:
+            agg_sample[i] = BitArray.concatenate_shots([agg_sample[i], s])
+        except IndexError:
+            agg_sample.append(deepcopy(s))
 
     print(f"Analyzing {jn}:")
     for rec_name, rec_fn in rec_methods:
         record(rec_fn(samples), sampler="hardware", correction=rec_name)
 
+
+# Do an aggregate one-shot
+for rec_name, rec_fn in rec_methods:
+    record(rec_fn(agg_sample), sampler="hardware_agg", correction=rec_name)
