@@ -24,11 +24,15 @@ begin
 	using PlutoUI
 	using ColorSchemes
 	using Statistics
+	using LinearAlgebra
 	COLORS = colorschemes[:matter]
 end
 
+# ╔═╡ 9665e5b1-cc1b-4566-b818-bb8ced333488
+FILE_PREFIX = "_TEST"
+
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
-df = DataFrame(CSV.File("noisey_samples_DEV.csv"))
+df = DataFrame(CSV.File("noisey_samples$FILE_PREFIX.csv"))
 
 # ╔═╡ 10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 subset(df, :sampler => s -> startswith.(s, Ref("hardware")))
@@ -171,7 +175,7 @@ Makie.wong_colors()[2]
   ╠═╡ =#
 
 # ╔═╡ e4f03676-5c3e-40d3-b6b0-1962a3a527fb
-docc = DataFrame(CSV.File("avg_occs_DEV.csv"))
+docc = DataFrame(CSV.File("avg_occs$FILE_PREFIX.csv"))
 
 # ╔═╡ bd3a4f2c-28fa-4e69-9da9-d6397ea88848
 docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
@@ -180,7 +184,7 @@ docc[!, :occs] = [[r[Symbol(i)] for i in 1:14] for r in eachrow(docc)];
 subset(docc, :noise => n -> n .== "depolarizing")
 
 # ╔═╡ b10f796c-54e3-4915-8276-9e26f39f30c2
-post_err = DataFrame(CSV.File("post_error_DEV.csv"))
+post_err = DataFrame(CSV.File("post_error$FILE_PREFIX.csv"))
 
 # ╔═╡ 54cf6054-75b9-492e-81ff-f78f08ffff6d
 @bind SAMPLER Select(unique(docc.sampler))
@@ -290,7 +294,7 @@ subset(
 	)
 
 # ╔═╡ fe0a3c28-ac2d-4f8c-a399-83d547125cb5
-hardware = subset(df, :sampler => s -> s .== "hardware")
+hardware = subset(df, :sampler => s -> s .== "hardware_agg")
 
 # ╔═╡ db6b7acf-7884-4ae2-beb4-17decf9a62c9
 begin
@@ -361,14 +365,19 @@ begin
 end
 
 # ╔═╡ b77a87cf-c4c1-4af8-9c3f-86b8ea5f853e
-terms = DataFrame(CSV.File("terms_DEV.csv"))
+terms = DataFrame(CSV.File("terms$FILE_PREFIX.csv"))
 
 # ╔═╡ f1b6a70a-387b-4eac-909e-5812b3da0161
-hw_terms = subset(
-	terms,
-	:sampler => s -> in.(s, Ref(["sampler_high", "hardware_agg"])),
-	:correction => c -> in.(c, Ref(["None", "postselect"]))
-)
+begin
+	hw_terms = subset(
+		terms,
+		:sampler => s -> in.(s, Ref(["sampler_high", "hardware_agg"])),
+		:correction => c -> in.(c, Ref(["postselect", "None"])),
+		# :correction => c -> in.(c, Ref(["None", "postselect"]))
+	)
+	_hw_select = (hw_terms.sampler .== "hardware_agg") .& (hw_terms.correction .== "None") 
+	hw_terms = hw_terms[.!_hw_select,:]
+end
 
 # ╔═╡ 1df02e6a-b07d-41c0-b060-bd20e2b4d372
 SAMPLER_IDS = Dict(
@@ -468,7 +477,34 @@ begin
 		scatterlines!(ax_agg, _d.term_idx, _d.sum .- cumsum(ref_terms[1:MAX_TERM]), label=LABELS[i])
 	end
 	Legend(f_agg[1,2], ax_agg)
+	ylims!(ax_agg, (-0.25, 0.5))
 	f_agg
+end
+
+# ╔═╡ a0a650cd-c090-41e9-bd08-3b610234fbca
+dcirc = DataFrame(CSV.File("gate_counts.csv"))
+
+# ╔═╡ d3d4c85c-cd74-48c4-9ad0-d7ca76d12a1e
+@bind CIRC_METRIC Select(names(dcirc), default=:depth)
+
+# ╔═╡ d5dd19e5-fb43-4b6d-88d1-37712f681063
+begin
+	exact_occs = subset(docc, :sampler => s -> s .== "exact")
+	exact_occs = exact_occs[:, [:rotation, :occs]]
+	hw_occs = subset(docc, :sampler => s -> s .== "hardware_agg", :correction => c -> c .== "None")
+    hw_occs = hw_occs[:, [:rotation, :occs]]
+
+	occs_comp = leftjoin(exact_occs, hw_occs, on=:rotation, renamecols=("_exact" => "_hw"))
+	occs_comp[!, :deviation] = map(eachrow(occs_comp)) do row
+		norm(row.occs_exact - row.occs_hw)
+	end
+	occs_comp = leftjoin(occs_comp, dcirc; on=:rotation => :rot)
+
+	# Now plot the darn thing. Which column do I want to use?
+	cir_fig = Figure()
+	cir_ax = Axis(cir_fig[1,1])
+	scatter!(cir_ax, occs_comp[:, CIRC_METRIC], occs_comp.deviation)
+	cir_fig
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -478,6 +514,7 @@ CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
 ColorSchemes = "35d6a980-a343-548e-a6ea-1d62b119f2f4"
 DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 PlutoUI = "7f904dfe-b85e-4ff6-b463-dae2292396a8"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
@@ -495,7 +532,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.12.6"
 manifest_format = "2.0"
-project_hash = "5fe23dfdbe39612ecdeda3307bc5ed5c6b6bf028"
+project_hash = "f3ce43bb1b0d1da7bf6ee46cf9e483657b54dff2"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -2184,6 +2221,7 @@ version = "4.1.0+0"
 
 # ╔═╡ Cell order:
 # ╠═776b7014-3381-11f1-b376-fb9c7fe677dd
+# ╠═9665e5b1-cc1b-4566-b818-bb8ced333488
 # ╠═9c51a794-c0cc-4142-b58a-93cede5a8dcc
 # ╠═10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 # ╠═4539c3cd-50e8-475f-89fc-fc8161e82cce
@@ -2222,5 +2260,8 @@ version = "4.1.0+0"
 # ╠═148d7f38-e995-4111-9121-7f742be4bf81
 # ╠═ba6c2ef6-a408-4bd0-8a93-7c56483287e3
 # ╠═24d46d62-1b81-4ab6-b043-a119649ac734
+# ╠═a0a650cd-c090-41e9-bd08-3b610234fbca
+# ╠═d3d4c85c-cd74-48c4-9ad0-d7ca76d12a1e
+# ╠═d5dd19e5-fb43-4b6d-88d1-37712f681063
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002

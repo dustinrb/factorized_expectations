@@ -34,7 +34,7 @@ n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_DEV"
+file_prefix = "_TEST"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -328,6 +328,9 @@ def record_terms(
 
 
 def record(*args, **kwargs):
+    if "k" in kwargs and isinstance(kwargs["k"], list):
+        k =  kwargs["k"]
+        kwargs["k"] = k[1] - k[0]
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
 
@@ -361,6 +364,29 @@ sim_sample = sample_simulator(norb, nele, or_list, S_ref)
 record(sim_sample, sampler="sampler_high")
 
 # =====================================================================
+# Use a weighted noise fraction
+# =====================================================================
+weighted_k = []
+base_k = 0.1
+for i in np.linspace(-base_k, 2*base_k, 16):
+    weighted_k.append([base_k] + [base_k + i]*H["ng"])
+
+sim_sample = sample_simulator(norb, nele, or_list, S)
+
+for (noise, noise_fn), (rec_name, rec_fn), k in product(
+    noise_models, rec_methods, weighted_k
+):
+    if noise is None:
+        continue
+    if noise == "valid" and rec_name in ["postselect", "recovery", "irecovery"]:
+        continue
+    # Add some exceptions to speed things up
+    noisy_samples = noise_fn(sim_sample, k)
+    rec_samples = rec_fn(noisy_samples)
+    record(rec_samples, sampler="mixed_k", correction=rec_name, noise=noise, k=k)
+
+
+# =====================================================================
 # Provide empty bit strings. See what we get
 # =====================================================================
 void_sample = []
@@ -382,7 +408,9 @@ for (noise, noise_fn), (rec_name, rec_fn), k in product(
     noise_models, rec_methods, k_vals
 ):
     # Add some exceptions to speed things up
-    if rec_methods is None and k != 0.0:
+    if noise is None and k != 0.0:
+        continue
+    if noise == "valid" and rec_name in ["postselect", "recovery", "irecovery"]:
         continue
     noisy_samples = noise_fn(sim_sample, k)
     rec_samples = rec_fn(noisy_samples)
