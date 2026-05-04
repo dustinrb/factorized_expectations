@@ -1,4 +1,6 @@
 """Methods for sampling from simulated and real hardware"""
+from qiskit_aer import AerSimulator
+from qiskit_aer.primitives import SamplerV2 as AerSampler
 
 from local_subs import make_circuit
 import ffsim
@@ -26,7 +28,7 @@ def sample_simulator(
     )
 
     pubs = [
-        (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence 
+        (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence
         for c, s in zip(qc_list, S)
     ]
     job = sampler.run(pubs)
@@ -56,6 +58,8 @@ def sample_hardware(
     # Re-use the backend service if available
     if backend is not None and hasattr(backend, "service"):
         service = backend.service
+    elif job_name.startswith("SIMULAT"):
+        service = None
     else:
         service = QiskitRuntimeService()
 
@@ -103,17 +107,25 @@ def sample_hardware(
         qc_list = pm.run(qc_list)
 
         pubs = [
-            (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence 
+            (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence
             for c, s in zip(qc_list, S)
         ]
 
-        sampler = Sampler(backend)
+        if isinstance(backend, AerSimulator):
+            sampler = AerSampler.from_backend(backend)
+        else:
+            sampler = Sampler(backend)
+
         job = sampler.run(pubs)
-        with id_file.open("w") as f:
-            f.write(job.job_id())
-        print(f"Job ID: {job.job_id()}")        
-        print("Run again after jobs have finished.")
-        raise Exception("Jobs have been submitted! Just wait for them to finish")
+        if job_name.startswith("SIMULAT"):
+            job.result()
+        if not job.done(): # Allow simulated backends.
+            with id_file.open("w") as f:
+                f.write(job.job_id())
+            print(f"Job ID: {job.job_id()}")
+            print("Run again after jobs have finished.")
+            raise Exception("Jobs have been submitted! Just wait for them to finish")
+
 
     # Collect BitArrays
     samples = []

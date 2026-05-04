@@ -357,6 +357,57 @@ rec_methods = [
 ]
 
 # =====================================================================
+# Run on somulator with simulated error
+# =====================================================================
+
+from qiskit_aer import AerSimulator, noise as aer_noise
+
+def get_noise_model(
+    depolarizing_error: float = 0.0,
+    amplitude_damping_error: float = 0.0,
+    readout_error: float = 0.0,
+) -> aer_noise.NoiseModel:
+    basis_gates = ["id", "rz", "sx", "cz"]
+    noise_model = aer_noise.NoiseModel(basis_gates=basis_gates)
+
+    if depolarizing_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.depolarizing_error(depolarizing_error, 2), "cz"
+        )
+
+    if amplitude_damping_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.amplitude_damping_error(amplitude_damping_error).tensor(
+                aer_noise.amplitude_damping_error(amplitude_damping_error)
+            ),
+            "cz",
+        )
+
+    if readout_error:
+        noise_model.add_all_qubit_readout_error(
+            aer_noise.ReadoutError(
+                [
+                    [1 - readout_error, readout_error],
+                    [readout_error, 1 - readout_error],
+                ]
+            )
+        )
+
+    return noise_model
+
+sim_noise_models = [
+    ('sim_dep', lambda k: get_noise_model(depolarizing_error=k)),
+    ('sim_amp', lambda k: get_noise_model(amplitude_damping_error=k)),
+    ('sim_read', lambda k: get_noise_model(readout_error=k)),
+]
+
+for (noise, noise_fn), (rec, rec_fn), k in product(sim_noise_models, rec_methods, k_vals):
+    backend = AerSimulator(noise_model=noise_fn(k))
+    samples = sample_hardware("SIMULATED", norb, nele, or_list, S, backend=backend)
+
+
+exit()
+# =====================================================================
 # Do a reference noise-free calcualtion with many samples
 # =====================================================================
 S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e7)
