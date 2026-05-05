@@ -30,11 +30,11 @@ FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
 
-n_samples = 1e5
+n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_TEST"
+file_prefix = "_SIMULATOR"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -400,10 +400,32 @@ sim_noise_models = [
     ('sim_amp', lambda k: get_noise_model(amplitude_damping_error=k)),
     ('sim_read', lambda k: get_noise_model(readout_error=k)),
 ]
+# Do smaller steps. We don't care about completely noisey results
+hardware_k_vals = np.linspace(0.0, 0.15, 16)
 
-for (noise, noise_fn), (rec, rec_fn), k in product(sim_noise_models, rec_methods, k_vals):
+for (noise, noise_fn), k in product(sim_noise_models, hardware_k_vals):
+
+    samples_filename = "strings_" + noise + "k" + str(k) + ".npz"
+
     backend = AerSimulator(noise_model=noise_fn(k))
     samples = sample_hardware("SIMULATED", norb, nele, or_list, S, backend=backend)
+
+    # Dump bitstrings to the disk so we don't have to re-run this
+    np.savez(
+        samples_filename,
+        *samples,
+        S=S,
+        meta=dict(
+            norb=norb,
+            nele=nele,
+            k=k
+        )
+    )
+
+    # Recover the strings!
+    for rec_name, rec_fn in rec_methods:
+        rec_samples = rec_fn(samples)
+        record(rec_samples, sampler="simulator", correction=rec_name, noise=noise, k=k)
 
 
 exit()
