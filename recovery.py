@@ -7,6 +7,7 @@ from qiskit_addon_sqd.configuration_recovery import _bipartite_bitstring_correct
 from qiskit.primitives import BitArray
 from collections import defaultdict
 import numpy as np
+from circuits import calculate_energy
 
 
 def recover_configurations_individal(
@@ -158,7 +159,12 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
 
     samples = deepcopy(samples)
 
+    # Let's do some probabilistic filtering
     for i in range(len(samples)):
+        data= samples[i].to_bool_array()
+        cov = np.cov(data.T).shape
+        mean =  data.mean(axis=0)
+
         # I don't love this but...
         if recovery_fn is recover_configurations:
             extra_args = []
