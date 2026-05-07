@@ -29,7 +29,7 @@ begin
 end
 
 # ╔═╡ 9665e5b1-cc1b-4566-b818-bb8ced333488
-FILE_PREFIX = "_TEST"
+FILE_PREFIX = "_SIMULATOR"
 
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
 df = DataFrame(CSV.File("noisey_samples$FILE_PREFIX.csv"))
@@ -166,6 +166,111 @@ begin
 	ax.xlabel = "k"
 	ax.ylabel = "E (Eh)"	
 	fig
+end
+
+# ╔═╡ a9276b61-2af9-4928-994a-bc576ba9d2cf
+begin # Plot Aer Simulated models
+	function plot_sim_error()
+		LABELS = Dict(
+			"sim_dep" => "depolarizing",
+			"sim_amp" => "amp. damping",
+			"sim_read" => "readout"
+		)
+		fig = Figure()
+		ax = Axis(
+			fig[1,1],
+			xlabel="k",
+			ylabel="E (Eh)",
+			title="energy"
+		)
+		ax_1b = Axis(
+			fig[1, 2],
+			xlabel = "k",
+			ylabel = "1-body term (Eh)",
+			title="1-body term"
+		)
+
+		ax_2b = Axis(
+			fig[1, 3],
+			xlabel = "k",
+			ylabel = "2-body terms (Eh)",
+			title="2-body terms"
+		)
+
+		# Plot the reference values
+		hlines!(ax, HF_ref_value, label="HF", color=:green, linestyle=:dash)
+		hlines!(ax, FCI_ref_value, label="FCI", color=:red, linestyle=:dash)
+
+		sim_dat = subset(
+			df,
+			:noise => n -> startswith.(n, Ref("sim")),
+			:correction => c -> c .== "postselect",
+			:k => k -> k .<= 0.1
+		)
+
+		for (i, nm) in enumerate(["sim_dep", "sim_amp", "sim_read"])
+			d = subset(sim_dat, :noise => n -> n .== nm)
+			sort!(d, [:k])
+			scatterlines!(ax, d.k, d.E, label=LABELS[nm])
+			errorbars!(ax, d.k, d.E, d.E_std, whiskerwidth=8)
+
+			# Plot term contributions
+			scatterlines!(ax_1b, d.k, d.body1, label=LABELS[nm])
+			scatterlines!(ax_2b, d.k, d.body2 .* 0.5, label=LABELS[nm])
+		end
+		Legend(fig[2,:], ax, nbanks=5, tellheight=true)
+		fig
+	end
+	plot_sim_error()
+end
+
+# ╔═╡ 94a76a11-b3bc-4aca-8713-3a31462010e5
+begin # Plot mixed k models
+	function plot_mixed_k()
+		LABELS = Dict(
+			"depolarizing" => "block",
+			"readout" => "flip",
+			"valid" => "valid"
+		)
+		fig = Figure()
+		ax = Axis(
+			fig[1,1],
+			xlabel="k_2 - k_1",
+			ylabel="E (Eh)"
+		)
+
+		# Plot the reference values
+		hlines!(ax, HF_ref_value, label="HF", color=:green, linestyle=:dash)
+		hlines!(ax, FCI_ref_value, label="FCI", color=:red, linestyle=:dash)
+
+		sim_dat = vcat(
+				subset(
+				df,
+				:sampler => s -> s .== "mixed_k",
+				:correction => c -> c .== "postselect",
+				:E => E -> E .>= -75.2
+			),
+			subset( # I didn't provide valid as postselect :(
+				df,
+				:sampler => s -> s .== "mixed_k",
+				:correction => c -> c .== "None",
+				:noise => n -> n .== "valid",
+				:E => E -> E .<= -74.0
+			)
+		)
+		
+
+		for (i, nm) in enumerate(["depolarizing", "readout", "valid"])
+			d = subset(sim_dat, :noise => n -> n .== nm)
+			sort!(d, [:k])
+			scatterlines!(ax, d.k, d.E, label=LABELS[nm])
+			errorbars!(ax, d.k, d.E, d.E_std, whiskerwidth=8)
+
+		end
+		Legend(fig[1,2], ax, nbanks=1, tellheight=false)
+		fig
+	end
+	plot_mixed_k()
 end
 
 # ╔═╡ b7f58b62-f45d-406d-8475-7e5fc39c7534
@@ -483,29 +588,6 @@ end
 
 # ╔═╡ a0a650cd-c090-41e9-bd08-3b610234fbca
 dcirc = DataFrame(CSV.File("gate_counts.csv"))
-
-# ╔═╡ d3d4c85c-cd74-48c4-9ad0-d7ca76d12a1e
-@bind CIRC_METRIC Select(names(dcirc), default=:depth)
-
-# ╔═╡ d5dd19e5-fb43-4b6d-88d1-37712f681063
-begin
-	exact_occs = subset(docc, :sampler => s -> s .== "exact")
-	exact_occs = exact_occs[:, [:rotation, :occs]]
-	hw_occs = subset(docc, :sampler => s -> s .== "hardware_agg", :correction => c -> c .== "None")
-    hw_occs = hw_occs[:, [:rotation, :occs]]
-
-	occs_comp = leftjoin(exact_occs, hw_occs, on=:rotation, renamecols=("_exact" => "_hw"))
-	occs_comp[!, :deviation] = map(eachrow(occs_comp)) do row
-		norm(row.occs_exact - row.occs_hw)
-	end
-	occs_comp = leftjoin(occs_comp, dcirc; on=:rotation => :rot)
-
-	# Now plot the darn thing. Which column do I want to use?
-	cir_fig = Figure()
-	cir_ax = Axis(cir_fig[1,1])
-	scatter!(cir_ax, occs_comp[:, CIRC_METRIC], occs_comp.deviation)
-	cir_fig
-end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
@@ -2233,6 +2315,8 @@ version = "4.1.0+0"
 # ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
 # ╠═18b7837a-c2e3-4f80-aed7-101b26adff07
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
+# ╠═a9276b61-2af9-4928-994a-bc576ba9d2cf
+# ╠═94a76a11-b3bc-4aca-8713-3a31462010e5
 # ╠═b7f58b62-f45d-406d-8475-7e5fc39c7534
 # ╠═e4f03676-5c3e-40d3-b6b0-1962a3a527fb
 # ╠═bd3a4f2c-28fa-4e69-9da9-d6397ea88848
@@ -2261,7 +2345,5 @@ version = "4.1.0+0"
 # ╠═ba6c2ef6-a408-4bd0-8a93-7c56483287e3
 # ╠═24d46d62-1b81-4ab6-b043-a119649ac734
 # ╠═a0a650cd-c090-41e9-bd08-3b610234fbca
-# ╠═d3d4c85c-cd74-48c4-9ad0-d7ca76d12a1e
-# ╠═d5dd19e5-fb43-4b6d-88d1-37712f681063
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002
