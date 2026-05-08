@@ -1,24 +1,29 @@
 """Methods for sampling from simulated and real hardware"""
-from qiskit_aer import AerSimulator
-from qiskit_aer.primitives import SamplerV2 as AerSampler
 
-from local_subs import make_circuit
+from pathlib import Path
+
 import ffsim
 from qiskit.primitives import BitArray
-from pathlib import Path
-from qiskit_ibm_runtime import QiskitRuntimeService, Sampler
 from qiskit.transpiler import generate_preset_pass_manager
+from qiskit_aer import AerSimulator
+from qiskit_aer.primitives import SamplerV2 as AerSampler
+from qiskit_ibm_runtime import QiskitRuntimeService, Sampler
+
+from local_subs import make_circuit
+
 
 def sample_simulator(
     norb,
     nele,
-    or_list, # Orbital lists
+    or_list,  # Orbital lists
     S,
     *,
     rng=None,
     default_shots=1000,
 ) -> list[BitArray]:
-    qc_list = [make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list]
+    qc_list = [
+        make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list
+    ]
 
     jobs = []
     sampler = ffsim.qiskit.FfsimSampler(
@@ -28,7 +33,11 @@ def sample_simulator(
     )
 
     pubs = [
-        (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence
+        (
+            c,
+            None,
+            max(int(s) + 1, default_shots),
+        )  # Ah! Figured out why I'm getting better convergence
         for c, s in zip(qc_list, S)
     ]
     job = sampler.run(pubs)
@@ -50,6 +59,7 @@ def sample_hardware(
     *,
     default_shots=1000,
     backend=None,
+    optimization_level=2,
 ) -> list[BitArray]:
 
     # Get the job ID from disk
@@ -76,12 +86,16 @@ def sample_hardware(
             # Hack this together...
             class DummyJob:
                 """Dummy class to normalize the data return"""
+
                 def __init__(self, jobs):
                     self.jobs = jobs
+
                 def result(self):
                     return [job.result()[0] for job in jobs]
+
                 def done(self):
                     return all([j.done() for j in self.jobs])
+
             job = DummyJob(jobs)
 
         else:
@@ -90,7 +104,9 @@ def sample_hardware(
         if not job.done():
             raise Exception("All jobs have not completed")
 
-        assert len(job.result()) == len(or_list), "The number of rotations does not match the number of quantum results"
+        assert len(job.result()) == len(or_list), (
+            "The number of rotations does not match the number of quantum results"
+        )
     else:
         # Run in submit mode
         if backend is None:
@@ -101,13 +117,21 @@ def sample_hardware(
                 filters=lambda x: x.configuration().processor_type["family"] == "Heron",
             )
 
-        qc_list = [make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list]
+        qc_list = [
+            make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list
+        ]
 
-        pm = generate_preset_pass_manager(backend=backend)
+        pm = generate_preset_pass_manager(
+            backend=backend, optimization_level=optimization_level
+        )
         qc_list = pm.run(qc_list)
 
         pubs = [
-            (c, None, max(int(s) + 1, default_shots)) # Ah! Figured out why I'm getting better convergence
+            (
+                c,
+                None,
+                max(int(s) + 1, default_shots),
+            )  # Ah! Figured out why I'm getting better convergence
             for c, s in zip(qc_list, S)
         ]
 
@@ -119,13 +143,12 @@ def sample_hardware(
         job = sampler.run(pubs)
         if job_name.startswith("SIMULAT"):
             job.result()
-        if not job.done(): # Allow simulated backends.
+        if not job.done():  # Allow simulated backends.
             with id_file.open("w") as f:
                 f.write(job.job_id())
             print(f"Job ID: {job.job_id()}")
             print("Run again after jobs have finished.")
             raise Exception("Jobs have been submitted! Just wait for them to finish")
-
 
     # Collect BitArrays
     samples = []

@@ -32,7 +32,11 @@ end
 FILE_PREFIX = "_SIMULATOR"
 
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
-df = DataFrame(CSV.File("noisey_samples$FILE_PREFIX.csv"))
+df = vcat(
+	DataFrame(CSV.File("noisey_samples$FILE_PREFIX.csv")),
+	DataFrame(CSV.File("noisey_samples_FEZ.csv")),
+	DataFrame(CSV.File("noisey_samples_FEZ_opt.csv"))
+)
 
 # ╔═╡ 10dc293e-4dc7-4fe6-84f5-cab80c9f6494
 subset(df, :sampler => s -> startswith.(s, Ref("hardware")))
@@ -399,7 +403,7 @@ subset(
 	)
 
 # ╔═╡ fe0a3c28-ac2d-4f8c-a399-83d547125cb5
-hardware = subset(df, :sampler => s -> s .== "hardware_agg")
+hardware = subset(df, :sampler => s -> s .== "hardware")
 
 # ╔═╡ db6b7acf-7884-4ae2-beb4-17decf9a62c9
 begin
@@ -407,7 +411,6 @@ begin
     h_raw_std = subset(hardware, :correction => c -> c .== "None").E_std
 	println(mean(h_raw))
 	println(std(h_raw))
-	
 end
 
 # ╔═╡ 169a28a4-02b5-4991-a1c2-880bfa505f9a
@@ -467,6 +470,88 @@ begin
 
 	# Legend(fig_h[1,2], ax_h)
 	fig_h
+end
+
+# ╔═╡ 62afca03-7bdd-4a39-97e1-13349d3b737b
+begin
+	function machine_plot()
+		fig = Figure(
+			size=(300, 500)
+		)
+		ax = Axis(
+			fig[1,1],
+			xticks=([1.0, 2.0, 3.0, 4.0], ["boston/raw", "boston/postselect", "fez/raw", "fez/postselect"]),
+			xticklabelrotation=pi/4,
+			ylabel="E (Eh)",
+		)
+		xlims!(ax, 0.5, 4.5)
+
+		# Plot the reference values
+		hlines!(ax, HF_ref_value, label="HF", color=:green, linestyle=:dash)
+		hlines!(ax, FCI_ref_value, label="FCI", color=:red, linestyle=:dash)
+		
+		boston = subset(df, :sampler => s -> s .== "hardware_agg")
+		fez = subset(df, :sampler => s -> s .== "hardware_fez_agg")
+
+		correction = "None"
+		d = subset(boston, :correction => c -> c .== correction)
+		scatter!(ax, [1], d.E, label="boston/raw")
+		errorbars!(ax, [1], d.E, d.E_std, whiskerwidth=8)
+
+		d = subset(fez, :correction => c -> c .== correction)
+		scatter!(ax, [3], d.E, label="fez/raw")
+		errorbars!(ax, [3], d.E, d.E_std, whiskerwidth=8)
+
+		correction = "postselect"
+		d = subset(boston, :correction => c -> c .== correction)
+		scatter!(ax, [2], d.E, label="boston/postselect")
+		errorbars!(ax, [2], d.E, d.E_std, whiskerwidth=8)
+
+		d = subset(fez, :correction => c -> c .== correction)
+		scatter!(ax, [4], d.E, label="fez/postselect")
+		errorbars!(ax, [4], d.E, d.E_std, whiskerwidth=8)
+		fig
+	end
+	machine_plot()
+end
+
+# ╔═╡ 8f364d83-ea10-4e8d-b9c1-3a1ca6b255ef
+begin
+	function opt_plot()
+		fig = Figure(
+			size=(700, 300)
+		)
+		ax = Axis(
+			fig[1,1],
+			ylabel="E (Eh)",
+			xlabel="opt. level"
+		)
+
+		# Plot the reference values
+		hlines!(ax, HF_ref_value, label="HF", color=:green, linestyle=:dash)
+		hlines!(ax, FCI_ref_value, label="FCI", color=:red, linestyle=:dash)
+		
+		fez = subset(df, :sampler => s -> contains.(s, Ref("fezO")))
+		fez[:, :opt_level] = zeros(Int, length(fez.k))
+		for i in 0:3
+			fez[contains.(fez.sampler, Ref("O$i")), :opt_level] .= i
+		end
+		subset!(fez,
+			:sampler => s -> endswith.(s, Ref("agg")),
+			:correction => r -> in.(r, Ref(["None", "postselect"]))
+		)
+		sort!(fez, :opt_level)
+
+		# d = subset(fez, :correction => r -> r .== "None")
+		# scatterlines!(ax, d.opt_level, d.E, label="raw")
+		# errorbars!(ax, d.opt_level, d.E, d.E_std, whiskerwidth=8)
+
+		d = subset(fez, :correction => r -> r .== "postselect")
+		scatterlines!(ax, d.opt_level, d.E, label="postselect", color=WONG[3])
+		errorbars!(ax, d.opt_level, d.E, d.E_std, whiskerwidth=8, color=WONG[3])
+		fig
+	end
+	opt_plot()
 end
 
 # ╔═╡ b77a87cf-c4c1-4af8-9c3f-86b8ea5f853e
@@ -2313,7 +2398,7 @@ version = "4.1.0+0"
 # ╠═b1fb4ef1-545d-43f1-a5f1-780854a0a821
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
-# ╠═18b7837a-c2e3-4f80-aed7-101b26adff07
+# ╟─18b7837a-c2e3-4f80-aed7-101b26adff07
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
 # ╠═a9276b61-2af9-4928-994a-bc576ba9d2cf
 # ╠═94a76a11-b3bc-4aca-8713-3a31462010e5
@@ -2336,6 +2421,8 @@ version = "4.1.0+0"
 # ╠═0fff20b0-55f6-4a3a-be50-b3799d4cf227
 # ╠═9e12e835-059f-4756-93b1-b33d6b2cf354
 # ╠═90cffe40-8283-41ca-9066-450afe00fcfc
+# ╠═62afca03-7bdd-4a39-97e1-13349d3b737b
+# ╠═8f364d83-ea10-4e8d-b9c1-3a1ca6b255ef
 # ╠═b77a87cf-c4c1-4af8-9c3f-86b8ea5f853e
 # ╠═f1b6a70a-387b-4eac-909e-5812b3da0161
 # ╠═1df02e6a-b07d-41c0-b060-bd20e2b4d372

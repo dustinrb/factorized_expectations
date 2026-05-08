@@ -31,11 +31,11 @@ FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
 
-n_samples = 1e6
+n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_SIMULATOR"
+file_prefix = "_FEZ_opt"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -395,6 +395,75 @@ def get_noise_model(
         )
 
     return noise_model
+
+
+
+service = QiskitRuntimeService()
+
+backend = service.backend('ibm_fez')
+
+for opt_level in range(4):
+    agg_sample = []
+    job_names = [f"water_10e-5--fezO{opt_level}-{i}" for i in range(10)]
+    # job_names += ["test_run", "workload_run"]
+    for jn in job_names:
+        print(f"Submitting {jn}:")
+        try:
+            samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend, optimization_level=opt_level)
+        except:
+            continue
+
+        # Aggregate the samples for one final analysis
+        for i, s in enumerate(samples):
+            try:
+                agg_sample[i] = BitArray.concatenate_shots([agg_sample[i], s])
+            except IndexError:
+                agg_sample.append(deepcopy(s))
+
+        print(f"Analyzing {jn}:")
+        for rec_name, rec_fn in rec_methods:
+            record(rec_fn(samples), sampler=f"hardware_fezO{opt_level}", correction=rec_name)
+
+    # Do an aggregate one-shot
+    for rec_name, rec_fn in rec_methods:
+        record(rec_fn(agg_sample), sampler=f"hardware_fezO{opt_level}_agg", correction=rec_name)
+
+exit()
+
+# =====================================================================
+# Test on IBM Fez (higher error rate)
+# =====================================================================
+
+agg_sample = []
+job_names = [f"water_10e-5--fez-{i}" for i in range(10)]
+# job_names += ["test_run", "workload_run"]
+for jn in job_names:
+    try:
+        samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend)
+    except:
+        continue
+
+    # Aggregate the samples for one final analysis
+    for i, s in enumerate(samples):
+        try:
+            agg_sample[i] = BitArray.concatenate_shots([agg_sample[i], s])
+        except IndexError:
+            agg_sample.append(deepcopy(s))
+
+    print(f"Analyzing {jn}:")
+    for rec_name, rec_fn in rec_methods:
+        record(rec_fn(samples), sampler="hardware_fez", correction=rec_name)
+
+
+# Do an aggregate one-shot
+for rec_name, rec_fn in rec_methods:
+    record(rec_fn(agg_sample), sampler="hardware_fez_agg", correction=rec_name)
+
+exit()
+
+# =====================================================================
+# Do simulated noise models
+# =====================================================================
 
 sim_noise_models = [
     ('sim_dep', lambda k: get_noise_model(depolarizing_error=k)),
