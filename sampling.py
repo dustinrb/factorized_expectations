@@ -67,7 +67,6 @@ def sample_slater(
     samples = []
     for i, (Si, rot) in enumerate(zip(S, or_list)):
         nshots = max(int(Si) + 1, default_shots)
-        print(f"Sampling {nshots} of rot {i}")
         samp = ffsim.sample_slater(norb, occupied_orbitals, rot, shots=nshots, bitstring_type=ffsim.BitstringType.BIT_ARRAY)
         samples.append(BitArray.from_bool_array(samp))
     return samples
