@@ -24,9 +24,7 @@ FCIDUMP_PATH = (
 
 n_samples = 1e7
 k_vals = np.linspace(0, 1, num=11)
-samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
-samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_Fe4S4"
+file_prefix = "_Fe4S4_fixed"
 integrals_file = "fe4s4"
 cache_file = "Fe4S4Samples.npz"
 
@@ -76,7 +74,6 @@ S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_sam
 
 print("N orb:", norb)
 print("N elec:", nele)
-exit()
 
 
 # Calculate the ideal orbital occs for each rotation
@@ -109,9 +106,8 @@ print(
     file=post_file,
 )
 
-for i, R in enumerate([H["U0"]] + H["Ug"]):
-    rdm1_HF = ffsim.slater_determinant_rdms(norb, base_occs)
-    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R.T.conj())
+for i, R in enumerate(or_list):
+    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
 
     # Return only the real portion of the diagonal
     occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
@@ -259,6 +255,7 @@ def record_energy(
         body_2,
         sep=",",
         file=samples_file,
+        flush=True
     )
 
     if print_res:
@@ -270,7 +267,7 @@ def record_energy(
         print("terms:")
         print("  1-body:", body_1)
         print("  2-body:", body_2)
-        print()
+        print(flush=True)
 
 
 # Configure the term contribution logging
@@ -337,13 +334,6 @@ noise_models = [
 print("N orb:", norb)
 print("N elec:", nele)
 
-for i, R in enumerate(or_list):
-    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
-
-    # Return only the real portion of the diagonal
-    occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
-    H["occ_exact"].append(occs)  # Flip to put in qubit ordering. Save for later
-
 # Now play with the bitstrings!
 # ...
 if Path(cache_file).exists():
@@ -365,13 +355,13 @@ noise_models = [
     (None, lambda s, k: s),
     ("readout", lambda s, k: apply_readout_noise(s, k)),
     ("depolarizing", lambda s, k: apply_depolarizing_noise(s, k)),
-    ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
+    # ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
 ]
 
 # Create recovery functions
 rec_methods = [
     (None, lambda s: s),  # Noop
-    ("postselect", lambda s: postselect(s, H)),
+    # ("postselect", lambda s: postselect(s, H)),
     ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
     # ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
@@ -379,17 +369,18 @@ rec_methods = [
 
 sim_sample = samples
 
-for (noise, noise_fn), (rec_name, rec_fn), k in product(
-    noise_models, rec_methods, k_vals
-):
-    if noise is None:
-        continue
-    if noise == "valid" and rec_name in ["postselect", "recovery", "irecovery"]:
-        continue
-    # Add some exceptions to speed things up
+for (noise, noise_fn), k in product(noise_models,  reversed(k_vals)):
+
     noisy_samples = noise_fn(sim_sample, k)
-    rec_samples = rec_fn(noisy_samples)
-    record(rec_samples, sampler="simulated", correction=rec_name, noise=noise, k=k)
+
+    for (rec_name, rec_fn) in rec_methods:
+        if noise is None:
+            continue
+        if noise == "valid" and rec_name in ["postselect", "recovery", "irecovery"]:
+            continue
+        # Add some exceptions to speed things up
+        rec_samples = rec_fn(noisy_samples)
+        record(rec_samples, sampler="simulated", correction=rec_name, noise=noise, k=k)
 
 # terms, E = calculate_energy(H, norb, apply_depolarizing_noise(samples, 0.1))
 # print(E[0], "+/-", E[1])
