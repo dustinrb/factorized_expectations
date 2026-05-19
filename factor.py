@@ -60,6 +60,11 @@ norb = H["norb"]
 nele = H["nele"]
 H["occ_exact"] = []
 
+norb = H["norb"]
+nela = H["nele"][0]
+or_list = [H["U0"]] + H["Ug"]
+or_list = [np.dot(LA.inv(R), mf_as.mo_coeff) for R in or_list]
+
 E = recompute_hf_energy(H, mf_as, mcd=False)
 print("Recomputed HF energy, mcd=F, %.12f " % E)
 E = recompute_hf_energy(H, mf_as, mcd=True)
@@ -125,9 +130,8 @@ print(
     file=post_file,
 )
 
-for i, R in enumerate([H["U0"]] + H["Ug"]):
-    rdm1_HF = ffsim.slater_determinant_rdms(norb, base_occs)
-    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R.T.conj())
+for i, R in enumerate(or_list):
+    rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
 
     # Return only the real portion of the diagonal
     occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
@@ -335,11 +339,6 @@ def record(*args, **kwargs):
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
 
-
-norb = H["norb"]
-nela = H["nele"][0]
-or_list = [H["U0"]] + H["Ug"]
-or_list = [np.dot(LA.inv(R), mf_as.mo_coeff) for R in or_list]
 
 # Create noise models
 noise_models = [
