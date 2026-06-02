@@ -8,6 +8,7 @@ from qiskit.transpiler import generate_preset_pass_manager
 from qiskit_aer import AerSimulator
 from qiskit_aer.primitives import SamplerV2 as AerSampler
 from qiskit_ibm_runtime import QiskitRuntimeService, Sampler
+import numpy as np
 
 from local_subs import make_circuit
 
@@ -177,5 +178,49 @@ def sample_hardware(
     for pub in job.result():
         bitstrings: BitArray = pub.data.meas
         samples.append(bitstrings)
+
+    return samples
+
+def random_samples(
+    norb: int,
+    S,
+    *,
+    rng=None,
+    default_shots=1000,
+):
+    samples = []
+    for i, Si in enumerate(S):
+        nshots = max(int(Si) + 1, default_shots)
+        sample = np.random.choice([True, False], (nshots, norb * 2))
+        samples.append(BitArray.from_bool_array(sample))
+
+    return samples
+
+def random_valid_samples(
+    norb: int,
+    nele: tuple[int, int],
+    S: list[int],
+    *,
+    rng=None,
+    default_shots=1000,
+) -> list[BitArray]:
+    a_choices = np.zeros(norb, dtype=bool)
+    a_choices[0:nele[0]] = True
+
+    b_choices = np.zeros(norb, dtype=bool)
+    b_choices[0:nele[1]] = True
+
+    samples = []
+
+    for i, Si in enumerate(S):
+        nshots = max(int(Si) + 1, default_shots)
+        sample = np.zeros((nshots, norb * 2), dtype=np.bool)
+
+
+        for r in range(nshots):
+            sample[r, :norb] = np.random.choice(a_choices, size=norb, replace=False)
+            sample[r, norb:] = np.random.choice(b_choices, size=norb, replace=False)
+
+        samples.append(BitArray.from_bool_array(sample))
 
     return samples

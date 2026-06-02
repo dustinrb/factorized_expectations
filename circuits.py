@@ -1,25 +1,34 @@
+import logging
 
 import ffsim
 import numpy as np
+import pyscf
 from ffsim.states.bitstring import BitstringType
 from pyscf import ao2mo
+from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.primitives import BitArray
 from scipy import linalg as LA
-from qiskit.circuit import QuantumCircuit, QuantumRegister
-import logging
 
 log = logging.getLogger(__name__)
 
 
 def extract_hamiltonian(mf_as):
-    h0e = mf_as.mol.energy_nuc()
-    h1e = mf_as.get_hcore()
-    h2e = ao2mo.restore(1, mf_as._eri, h1e.shape[0])
-    norb = h1e.shape[0]
-    nele = (
-        (mf_as.mol.nelectron + mf_as.mol.spin) // 2,
-        (mf_as.mol.nelectron - mf_as.mol.spin) // 2,
-    )
+    if isinstance(mf_as, pyscf.scf.rhf.RHF):
+        h0e = mf_as.mol.energy_nuc()
+        h1e = mf_as.get_hcore()
+        h2e = ao2mo.restore(1, mf_as._eri, h1e.shape[0])
+        norb = h1e.shape[0]
+        nele = (
+            (mf_as.mol.nelectron + mf_as.mol.spin) // 2,
+            (mf_as.mol.nelectron - mf_as.mol.spin) // 2,
+        )
+    elif isinstance(mf_as, pyscf.mcscf.casci.CASCI):
+        h1e, h0e = mf_as.get_h1eff()
+        h2e = ao2mo.restore(1, mf_as.get_h2eff(), h1e.shape[0])
+        norb = h1e.shape[0]
+        nele = mf_as.nelecas
+    else:
+        raise Exception("Unknown Hamiltonian type")
     return {"h0e": h0e, "h1e": h1e, "h2e": h2e, "norb": norb, "nele": nele}
 
 
@@ -130,7 +139,14 @@ def optimal_shot_allocation(H, target_precision=None, target_samples=None):
         }
 
 
-def make_circuit(norb, nele: int | tuple[int, int], *, slater_rotation=None, orbital_rotation=None, measure=False):
+def make_circuit(
+    norb,
+    nele: int | tuple[int, int],
+    *,
+    slater_rotation=None,
+    orbital_rotation=None,
+    measure=False,
+):
     """
     Create cir
     """
@@ -141,13 +157,23 @@ def make_circuit(norb, nele: int | tuple[int, int], *, slater_rotation=None, orb
 
     qubits = QuantumRegister(2 * norb, name="q")
     circuit = QuantumCircuit(qubits)
+    # Decouple with Prepaire HR then ORJW
+
+    # circuit.append(
+    #     ffsim.qiskit.PrepareSlaterDeterminantJW(
+    #         norb, occupied_orbitals, orbital_rotation=slater_rotation
+    #     ),
+    #     qubits,
+    # )
     circuit.append(
-        ffsim.qiskit.PrepareSlaterDeterminantJW(
-            norb, occupied_orbitals, orbital_rotation=slater_rotation
-        ),
+        ffsim.qiskit.PrepareHartreeFockJW(norb, nele),
         qubits,
     )
-
+    if slater_rotation is not None:
+        circuit.append(
+            ffsim.qiskit.OrbitalRotationJW(norb, slater_rotation),
+            qubits,
+        )
     if orbital_rotation is not None:
         circuit.append(ffsim.qiskit.OrbitalRotationJW(norb, orbital_rotation), qubits)
     if measure:
@@ -215,6 +241,7 @@ def sample_dm(
 
     return samples
 
+
 def calculate_energy_ref(H, norb, samples: list[list[str]]):
     """Sum samples and calculate the energy
 
@@ -273,7 +300,7 @@ def _energy_BitArray(vec, sample, *, square=False):
 
     E = np.mean(term_samples)
     # E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
-    E_var = np.std(term_samples) ** 2 # / (sample.num_shots - 1)
+    E_var = np.std(term_samples) ** 2  # / (sample.num_shots - 1)
     uncertanty2 = E_var / sample.num_shots
     return E, uncertanty2
 
@@ -288,7 +315,7 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
     E = np.average(term_samples, weights=w)
 
     # Manually implement std
-    E_var = np.average((term_samples - E)**2, weights=w)
+    E_var = np.average((term_samples - E) ** 2, weights=w)
     uncertanty2 = E_var / counts
     # E_std /= (counts - 1)
     return E, uncertanty2
@@ -307,7 +334,7 @@ def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
         sample = samples[k]
         vec = vecs[k]
         vec = np.concatenate([vec, vec])
-        square = (k != 0)
+        square = k != 0
 
         if isinstance(sample, BitArray):
             terms[k, :] = _energy_BitArray(vec, sample, square=square)

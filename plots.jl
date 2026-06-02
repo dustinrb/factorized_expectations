@@ -1,5 +1,5 @@
 ### A Pluto.jl notebook ###
-# v0.20.24
+# v0.20.27
 
 using Markdown
 using InteractiveUtils
@@ -30,6 +30,7 @@ end
 
 # ╔═╡ 9665e5b1-cc1b-4566-b818-bb8ced333488
 FILE_PREFIX = "_SIMULATOR"
+#FILE_PREFIX = "_FACTORIO"
 
 # ╔═╡ 9c51a794-c0cc-4142-b58a-93cede5a8dcc
 df = vcat(
@@ -62,19 +63,16 @@ df[!, :error] = df.E .- HF_ref_value
 # ╔═╡ 72312349-f8d3-4059-a0ab-1b0a356c9507
 WONG = Makie.wong_colors()
 
-# ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
-@. E_pk(k) = HF_ref_value + (k)/((1-k) + k * R) * R * (post_select_limit - HF_ref_value)
-
 # ╔═╡ 18b7837a-c2e3-4f80-aed7-101b26adff07
 begin
-	fig = Figure(size=(700,500))
+	fig = Figure(size=(500,500))
 	ax = Axis(fig[1,1])
 
 	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
 	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
-	hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
+	# hlines!(ax, -71.78093, linestyle=:dot, label="prob. dist.", color=:blue)
 	# hlines!(ax, -75.3698, linestyle=:dot, label="hardware+post", color=:blue)
 	# hlines!(ax, -74.249, linestyle=:dot, color=:red, label="hardware")
 	# hlines!(ax, -75.3743, linestyle=:dot, color=:green, label="hardware+rec")
@@ -95,40 +93,40 @@ begin
 
 	# ========================= Dephasing noise =========================== #
 
-	lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
+	# lines!(ax, 0.0:0.01:1.0, E_pk(0.0:0.01:1.0), linestyle=:dot, label="expected", color=WONG[3])
 	
-	# Plot noisy data with fraction of depolarizing noise
-	_d = subset(
-		df,
-		:sampler => s -> s .== "simulated",
-		:noise => s -> s .== "depolarizing",
-		:correction => c -> c .== "None",
-	)
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="depolarizing", color=WONG[2])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
+	# # Plot noisy data with fraction of depolarizing noise
+	# _d = subset(
+	# 	df,
+	# 	:sampler => s -> s .== "simulated",
+	# 	:noise => s -> s .== "depolarizing",
+	# 	:correction => c -> c .== "None",
+	# )
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="block", color=WONG[2])
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[2])
 
-	# Again, but with postselection
-	_d = subset(
-		df,
-		:sampler => s -> s .== "simulated",
-		:noise => s -> s .== "depolarizing",
-		:correction => c -> c .== "postselect",
-	)
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="dep.+post", color=WONG[3])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
+	# # Again, but with postselection
+	# _d = subset(
+	# 	df,
+	# 	:sampler => s -> s .== "simulated",
+	# 	:noise => s -> s .== "depolarizing",
+	# 	:correction => c -> c .== "postselect",
+	# )
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="block+post", color=WONG[3])
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[3])
 
-	# Yet again, but with configuration recovery
-	_d = subset(
-		df,
-		:sampler => s -> s .== "simulated",
-		:noise => s -> s .== "depolarizing",
-		:correction => c -> c .== "recovery",
-	)
-	sort!(_d, [:k])
-	scatterlines!(ax, _d.k, _d.E, label="dep.+rec", color=WONG[4])
-	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
+	# # Yet again, but with configuration recovery
+	# _d = subset(
+	# 	df,
+	# 	:sampler => s -> s .== "simulated",
+	# 	:noise => s -> s .== "depolarizing",
+	# 	:correction => c -> c .== "recovery",
+	# )
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="block+rec", color=WONG[4])
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
 
 	# ========================= bitwise noise =========================== #
 	
@@ -165,12 +163,15 @@ begin
 	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
 
-	# axislegend(ax, position=:lt)
-	Legend(fig[1,2], ax)
+	axislegend(ax, position=:lt)
+	# Legend(fig[1,2], ax)
 	ax.xlabel = "k"
 	ax.ylabel = "E (Eh)"	
 	fig
 end
+
+# ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
+@. E_pk(k) = HF_ref_value + (k)/((1-k) + k * R) * R * (post_select_limit - HF_ref_value)
 
 # ╔═╡ a9276b61-2af9-4928-994a-bc576ba9d2cf
 begin # Plot Aer Simulated models
@@ -334,11 +335,11 @@ begin
 	ax_o.title = "Rotation $(ROTATION): $(SAMPLER)"
 	ylims!(ax_o, [0, 1])
 
-	if SAMPLER == "simulator"
-		hlines!(ax_o, 0.5, linestyle=:dash, color=:green, label="occ=1/2")
-	else
-		hlines!(ax_o, 5/7, linestyle=:dash, color=:green, label="occ=5/7")
-	end
+	# if SAMPLER == "simulator"
+	# 	hlines!(ax_o, 0.5, linestyle=:dash, color=:green, label="occ=1/2")
+	# else
+	# 	hlines!(ax_o, 5/7, linestyle=:dash, color=:green, label="occ=5/7")
+	# end
 
 	# First, plot the exact case
 	x, y = filter_occ(docc, "exact", 0.0, ROTATION)
@@ -353,7 +354,7 @@ begin
 	)
 
 	# Plot!
-	for k in sort(unique(_d_pre.k))
+	for k in reverse(sort(unique(_d_pre.k)))
 		x, y = filter_occ(_d_pre, SAMPLER, k, ROTATION, CORRECTION)
 		scatterlines!(ax_o, x, y, color=COLORS[1 - k], label="k=$(round(k, digits=2))")
 	end
@@ -403,7 +404,7 @@ subset(
 	)
 
 # ╔═╡ fe0a3c28-ac2d-4f8c-a399-83d547125cb5
-hardware = subset(df, :sampler => s -> s .== "hardware")
+hardware = subset(df, :sampler => s -> s .== "hardware_agg")
 
 # ╔═╡ db6b7acf-7884-4ae2-beb4-17decf9a62c9
 begin
@@ -442,9 +443,11 @@ begin
 	fig_h = Figure(size=(400, 400))
 	ax_h = Axis(
 		fig_h[1,1],
+		# xticks=([0.0, 1.0, 2.0, 3.0], ["raw", "postselect", "recovery", "i-recovery"]),
 		xticks=([0.0, 1.0, 2.0, 3.0], ["raw", "postselect", "recovery", "i-recovery"]),
 		ylabel="E (Eh)"
 	)
+	xlims!(ax_h, -0.5, 2.5)
 	jitter = (rand(length(h_rec)) .- 0.5) * 0.4
 	z = zeros(length(h_rec))
 
@@ -464,9 +467,9 @@ begin
 	scatter!(ax_h, z .+ 2 + jitter, h_rec, color=WONG[3])
 	errorbars!(ax_h, z .+ 2 + jitter, h_rec, h_irec_std, whiskerwidth=8, color=WONG[3])
 
-	# # Plot the raw values
-	scatter!(ax_h, z .+ 3 + jitter, h_irec, color=WONG[4])
-	errorbars!(ax_h, z .+ 3 + jitter, h_irec, h_irec_std, whiskerwidth=8, color=WONG[4])
+	# # # Plot the raw values
+	# scatter!(ax_h, z .+ 3 + jitter, h_irec, color=WONG[4])
+	# errorbars!(ax_h, z .+ 3 + jitter, h_irec, h_irec_std, whiskerwidth=8, color=WONG[4])
 
 	# Legend(fig_h[1,2], ax_h)
 	fig_h
@@ -2398,7 +2401,7 @@ version = "4.1.0+0"
 # ╠═b1fb4ef1-545d-43f1-a5f1-780854a0a821
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
-# ╟─18b7837a-c2e3-4f80-aed7-101b26adff07
+# ╠═18b7837a-c2e3-4f80-aed7-101b26adff07
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
 # ╠═a9276b61-2af9-4928-994a-bc576ba9d2cf
 # ╠═94a76a11-b3bc-4aca-8713-3a31462010e5

@@ -9,6 +9,12 @@ from collections import defaultdict
 import numpy as np
 from circuits import calculate_energy
 
+try:
+    from fulqrum.core.sqd import recover_configurations as frc
+except ImportError:
+    frc = None
+
+
 
 def recover_configurations_individal(
     bitstring_matrix: np.ndarray,
@@ -62,7 +68,7 @@ def recover_configurations_individal(
             corrected_dict[bs_str] += n_recovery
             continue
 
-        # Do one recovery loop for each missmatched 
+        # Do one recovery loop for each missmatched
         for _ in range(n_recovery):
             # Check hamming weight, save some time
             bs_corrected = _bipartite_bitstring_correcting(
@@ -80,6 +86,44 @@ def recover_configurations_individal(
 
     return bs_mat_out, freqs_out
 
+def recover_configurations_fulqrum(
+    bit_array,
+    probs,
+    occs: tuple[Sequence[int], Sequence[int]],
+    nea,
+    neb,
+    *extra_args
+):
+    """
+    Normalize the call signature for the fulqrum recovery configuration method
+    """
+
+    if frc is None:
+        raise Exception("Please install fulqrum to use this method.")
+    bit_strs = [
+        "".join("1" if i else "0" for i in row)
+        for row in bit_array
+    ]
+    rec_bits, rec_probs = frc(
+        # bit_array,
+        bit_strs,
+        probs,
+        occs[0], occs[1], # DEBUG Fulqrum
+        nea,
+        neb,
+        *extra_args
+    )
+
+    if isinstance(rec_bits[0], str):
+        bit_array = np.zeros((len(rec_bits), len(rec_bits[0])))
+        for k, bs in enumerate(rec_bits):
+            bit_array[k, :] = [int(j) for j in bs]
+
+        rec_bits = bit_array
+
+    # Let's make sure that we are in the right
+    return rec_bits, rec_probs
+
 
 def bool_to_str(ba):
     return "".join([str(int(b)) for b in ba])
@@ -93,16 +137,16 @@ def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitA
     for _ in range(count_fix_cylces):
         if rec_bit_counts.sum() > size_est:
             break # Will throw an exception later
-        
+
         remainder = rec_bit_counts % 1.0
         suspect_mask = (remainder < 0.98) & (remainder > 1e-5)
 
         if np.any(suspect_mask):
             print("THIS SHOULD NEVER HAPPEN")
-            rec_bit_counts /= remainder[suspect_mask].min() 
+            rec_bit_counts /= remainder[suspect_mask].min()
         else:
             break
-    
+
     int_counts = np.zeros(rec_bit_counts.shape, dtype=int)
     np.rint(rec_bit_counts, out=int_counts, casting="unsafe")
     rec_bit_strs = [bool_to_str(bs) for bs in bit_array]
@@ -116,7 +160,7 @@ def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitA
     )
 
     # Last sanity check, integer conversion...
-    assert np.allclose(np.sort(ba_to_arrays(_bits)[1]), np.sort(prob)) 
+    assert np.allclose(np.sort(ba_to_arrays(_bits)[1]), np.sort(prob))
 
     return _bits
 
@@ -149,7 +193,7 @@ def postselect(samples, H):
 
     return samples
 
-        
+
 def recovery(samples, H, *, recovery_fn=recover_configurations):
     """Run SQD-style recovery configurations"""
     # Convenience function for handling
