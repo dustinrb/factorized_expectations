@@ -13,10 +13,8 @@ from copy import deepcopy
 from scipy.stats import multivariate_normal
 from recovery import postselect, recovery
 from pathlib import Path
-from recovery import recover_configurations_individal as rci
+from recovery import recover_configurations_individal as rci, recover_configurations_fulqrum as frc
 from collections import defaultdict
-from fulqrum.core.sqd import recover_configurations as frc
-
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -24,9 +22,9 @@ FCIDUMP_PATH = (
 
 n_samples = 1e7
 k_vals = np.linspace(0, 1, num=11)
-file_prefix = "_Fe4S4_fixed"
-integrals_file = "fe4s4"
-cache_file = "Fe4S4Samples.npz"
+file_prefix = "_Fe4S4_HS"
+integrals_file = "fe4s4_high_spin"
+cache_file = "Fe4S4HSSamples.npz"
 
 # Open files!
 
@@ -55,10 +53,11 @@ H["occ_exact"] = []
 or_list = [np.dot(LA.inv(R), mf_as.mo_coeff) for R in or_list]
 base_occs = [list(range(nele[0])), list(range(nele[1]))]
 
-E = recompute_hf_energy(H, mf_as, mcd=False)
-print("Recomputed HF energy, mcd=F, %.12f " % E)
-E = recompute_hf_energy(H, mf_as, mcd=True)
-print("Recomputed HF energy, mcd=T, %.12f " % E)
+
+# E = recompute_hf_energy(H, mf_as, mcd=False)
+# print("Recomputed HF energy, mcd=F, %.12f " % E)
+# E = recompute_hf_energy(H, mf_as, mcd=True)
+# print("Recomputed HF energy, mcd=T, %.12f " % E)
 
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=1e5)
 
@@ -78,7 +77,6 @@ print("N elec:", nele)
 
 # Calculate the ideal orbital occs for each rotation
 occ_file = open(f"avg_occs{file_prefix}.csv", "w")
-base_occs = [list(range(nele[0])), list(range(nele[1]))]
 print(
     "sampler",
     "noise",
@@ -347,7 +345,7 @@ else:
     print("Sampling bitstrings and storing them in", cache_file)
     samples = sample_slater(norb, nele, or_list, S)
 
-    np.savez("Fe4S4Samples.npz", *[s.to_bool_array() for s in samples], S=S)
+    np.savez(cache_file, *[s.to_bool_array() for s in samples], S=S)
 
 
 # Create noise models
@@ -355,13 +353,13 @@ noise_models = [
     (None, lambda s, k: s),
     ("readout", lambda s, k: apply_readout_noise(s, k)),
     ("depolarizing", lambda s, k: apply_depolarizing_noise(s, k)),
-    # ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
+    ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
 ]
 
 # Create recovery functions
 rec_methods = [
     (None, lambda s: s),  # Noop
-    # ("postselect", lambda s: postselect(s, H)),
+    ("postselect", lambda s: postselect(s, H)),
     ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
     # ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
@@ -369,7 +367,7 @@ rec_methods = [
 
 sim_sample = samples
 
-for (noise, noise_fn), k in product(noise_models,  reversed(k_vals)):
+for (noise, noise_fn), k in product(noise_models,  k_vals):
 
     noisy_samples = noise_fn(sim_sample, k)
 
