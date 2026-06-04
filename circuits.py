@@ -11,9 +11,8 @@ from scipy import linalg as LA
 
 log = logging.getLogger(__name__)
 
-
-def extract_hamiltonian(mf_as):
-    if isinstance(mf_as, pyscf.scf.rhf.RHF):
+def extract_hamiltonian(mf_as, *, active_space=None):
+    if active_space is None:
         h0e = mf_as.mol.energy_nuc()
         h1e = mf_as.get_hcore()
         h2e = ao2mo.restore(1, mf_as._eri, h1e.shape[0])
@@ -22,13 +21,22 @@ def extract_hamiltonian(mf_as):
             (mf_as.mol.nelectron + mf_as.mol.spin) // 2,
             (mf_as.mol.nelectron - mf_as.mol.spin) // 2,
         )
-    elif isinstance(mf_as, pyscf.mcscf.casci.CASCI):
-        h1e, h0e = mf_as.get_h1eff()
-        h2e = ao2mo.restore(1, mf_as.get_h2eff(), h1e.shape[0])
-        norb = h1e.shape[0]
-        nele = mf_as.nelecas
     else:
-        raise Exception("Unknown Hamiltonian type")
+        mol_data = ffsim.MolecularData.from_scf(mf_as, active_space=active_space)
+        fH = mol_data.hamiltonian
+        nele = mol_data.nelec
+        h0e = fH.constant
+        h1e = fH.one_body_tensor
+        h2e = fH.two_body_tensor
+        norb = len(active_space)
+        nele = nele
+
+        # DEBUGGING CODE
+        linop = ffsim.linear_operator(fH, norb=norb, nelec=nele)
+        vec = ffsim.hartree_fock_state(norb, nele)
+        exact_energy = np.vdot(vec, linop @ vec).real
+        print("HF Check:", exact_energy)
+
     return {"h0e": h0e, "h1e": h1e, "h2e": h2e, "norb": norb, "nele": nele}
 
 
