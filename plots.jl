@@ -69,6 +69,7 @@ begin
 	ax = Axis(fig[1,1])
 
 	hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:black)
+	# hlines!(ax, FCI_ref_value, linestyle=:dot, label="FCI", color=:red)
 	hlines!(ax, random_limit, linestyle=:dot, color=:red, label="Tr[H]/2^n_q")
 	hlines!(ax, post_select_limit, linestyle=:dashdot, color=:green, label="Tr[H]/dim(7o,10e)")
 
@@ -128,6 +129,17 @@ begin
 	# scatterlines!(ax, _d.k, _d.E, label="block+rec", color=WONG[4])
 	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=WONG[4])
 
+	# # Again, but with extraferm
+	# _d = subset(
+	# 	df,
+	# 	:sampler => s -> s .== "simulated",
+	# 	:noise => s -> s .== "depolarizing",
+	# 	:correction => c -> c .== "extraferm_-4",
+	# )
+	# sort!(_d, [:k])
+	# scatterlines!(ax, _d.k, _d.E, label="extraferm t=-4", marker=:utriangle, color=:blue)
+	# errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:blue)
+
 	# ========================= bitwise noise =========================== #
 	
 	# Plot noisy data with fraction of depolarizing noise
@@ -163,11 +175,81 @@ begin
 	scatterlines!(ax, _d.k, _d.E, label="bit.+post", marker=:utriangle, color=:darkgreen)
 	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:darkgreen)
 
+	# Again, but with extraferm
+	_d = subset(
+		df,
+		:sampler => s -> s .== "simulated",
+		:noise => s -> s .== "readout",
+		:correction => c -> c .== "extraferm_-4",
+	)
+	sort!(_d, [:k])
+	scatterlines!(ax, _d.k, _d.E, label="extraferm t=-4", marker=:utriangle, color=:blue)
+	errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8, color=:blue)
+
 	axislegend(ax, position=:lt)
 	# Legend(fig[1,2], ax)
 	ax.xlabel = "k"
 	ax.ylabel = "E (Eh)"	
 	fig
+end
+
+# ╔═╡ 74e872bf-ce08-4dc8-874b-51860a18731b
+begin
+	function plt_extraferm()
+		NOISE_MODEL = "readout"
+		d = subset(
+			df,
+			:correction => c -> startswith.(c, Ref("extraferm_")),
+			:noise => n -> n .== NOISE_MODEL,
+			:sampler => n -> n .== "simulated"
+		)
+
+		fig = Figure()
+		ax = Axis(fig[1, 1])
+		ax_samples = Axis(fig[2, 1])
+		hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:green)
+		hlines!(ax, FCI_ref_value, linestyle=:dash, label="FCI", color=:red)
+		
+		for thresh in [-2, -4, -8]
+			_d = subset(d,
+				:correction => c -> startswith.(c, Ref("extraferm_$thresh"))
+			)
+			scatterlines!(ax, _d.k, _d.E, label="thresh=$thresh", marker=:utriangle)
+			errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+			scatterlines!(ax_samples, _d.k, _d.actual_samples, label="thresh=$thresh", marker=:utriangle)
+		end
+
+		old_ax = ax
+		old_ax_samples = ax_samples
+		NOISE_MODEL = "depolarizing"
+		d = subset(
+			df,
+			:correction => c -> startswith.(c, Ref("extraferm_")),
+			:noise => n -> n .== NOISE_MODEL,
+			:sampler => n -> n .== "simulated"
+		)
+		ax = Axis(fig[1, 2])
+		ax_samples = Axis(fig[2, 2])
+
+		hlines!(ax, HF_ref_value, linestyle=:dash, label="HF", color=:green)
+		hlines!(ax, FCI_ref_value, linestyle=:dash, label="FCI", color=:red)
+		
+		for thresh in [-2, -4, -8]
+			_d = subset(d,
+				:correction => c -> startswith.(c, Ref("extraferm_$thresh"))
+			)
+			scatterlines!(ax, _d.k, _d.E, label="thresh=$thresh", marker=:utriangle)
+			errorbars!(ax, _d.k, _d.E, _d.E_std, whiskerwidth=8)
+			scatterlines!(ax_samples, _d.k, _d.actual_samples, label="thresh=$thresh", marker=:utriangle)
+		end
+
+		linkyaxes!(ax, old_ax)
+		linkyaxes!(ax_samples, old_ax_samples)
+		Legend(fig[3,1:2], ax, orientation = :horizontal, tellheight = true)
+		fig
+	end
+	
+	plt_extraferm()
 end
 
 # ╔═╡ 0540107b-9687-44e9-84d5-b40f60fdd255
@@ -2402,6 +2484,7 @@ version = "4.1.0+0"
 # ╠═7b50f45b-595b-4c7b-997d-c4f14987c6c8
 # ╠═72312349-f8d3-4059-a0ab-1b0a356c9507
 # ╠═18b7837a-c2e3-4f80-aed7-101b26adff07
+# ╠═74e872bf-ce08-4dc8-874b-51860a18731b
 # ╠═0540107b-9687-44e9-84d5-b40f60fdd255
 # ╠═a9276b61-2af9-4928-994a-bc576ba9d2cf
 # ╠═94a76a11-b3bc-4aca-8713-3a31462010e5

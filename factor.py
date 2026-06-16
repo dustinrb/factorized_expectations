@@ -1,6 +1,7 @@
 from collections import defaultdict
 from copy import deepcopy
 from itertools import product
+from pathlib import Path
 
 import ffsim
 import numpy as np
@@ -22,20 +23,20 @@ from noise_models import (
     apply_readout_noise,
     apply_vaild_noise,
 )
-from recovery import postselect, recovery
+from recovery import extraferm_postselect, postselect, recovery
+from recovery import recover_configurations_fulqrum as frc
 from recovery import recover_configurations_individal as rci
 from sampling import sample_hardware, sample_simulator
-from pathlib import Path
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
 
-n_samples = 1e5
+n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_FEZ_opt"
+file_prefix = "_SIMULATOR"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -137,6 +138,7 @@ for i, R in enumerate(or_list):
     occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
     H["occ_exact"].append(occs)  # Flip to put in qubit ordering. Save for later
     print("exact", None, None, 0, i, 0.0, 0.0, 0.0, *occs, sep=",", file=occ_file)
+H["or_list"] = or_list
 
 
 def record_occs(
@@ -170,7 +172,16 @@ def record_occs(
             too_small = ((nele < target_ele) * freq).sum()
             too_big = ((nele > target_ele) * freq).sum()
 
-        record_post_error(bits, nshots, i, freq, sampler=sampler, k=k, noise=noise, correction=correction)
+        record_post_error(
+            bits,
+            nshots,
+            i,
+            freq,
+            sampler=sampler,
+            k=k,
+            noise=noise,
+            correction=correction,
+        )
         occs = np.flip(occs)  # Flip to non-hardware order
         print(
             sampler,
@@ -186,11 +197,12 @@ def record_occs(
             file=occ_file,
         )
 
+
 def record_post_error(
     bits,
     nshots: int,
     rotation: int,
-    freq = None,
+    freq=None,
     sampler=None,
     k: float = 0.0,
     noise: str | None = None,
@@ -205,15 +217,15 @@ def record_post_error(
     # The weigting making this difficult lol. Not the most efficient but it should work
     counts = defaultdict(int)
     if freq is None:
-        for (e) in ele_error:
+        for e in ele_error:
             counts[e] += 1 / nshots
     else:
-        for (e, w) in zip(ele_error, freq):
+        for e, w in zip(ele_error, freq):
             counts[e] += w
 
     # assert np.abs(sum(counts.values()) - 1.0) < 1e-3
 
-    for (e, w) in counts.items():
+    for e, w in counts.items():
         print(
             sampler,
             noise,
@@ -334,10 +346,15 @@ def record_terms(
 
 def record(*args, **kwargs):
     if "k" in kwargs and isinstance(kwargs["k"], list):
-        k =  kwargs["k"]
+        k = kwargs["k"]
         kwargs["k"] = k[1] - k[0]
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
+
+
+def ef_recovery(samples, H, thresh):
+    rec = recovery(samples, H, recovery_fn=frc)
+    return extraferm_postselect(rec, H, thresh=thresh)
 
 
 # Create noise models
@@ -352,82 +369,24 @@ noise_models = [
 rec_methods = [
     (None, lambda s: s),  # Noop
     ("postselect", lambda s: postselect(s, H)),
-    ("recovery", lambda s: recovery(s, H)),
-    ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
+    ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
+    ("extraferm_-2", lambda s: ef_recovery(s, H, -2)),
+    ("extraferm_-4", lambda s: ef_recovery(s, H, -4)),
+    ("extraferm_-8", lambda s: ef_recovery(s, H, -8)),
+    # ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
 
 # =====================================================================
-# Run on somulator with simulated error
+# Configure IBM services
 # =====================================================================
-
-from qiskit_aer import AerSimulator, noise as aer_noise
-
-def get_noise_model(
-    depolarizing_error: float = 0.0,
-    amplitude_damping_error: float = 0.0,
-    readout_error: float = 0.0,
-) -> aer_noise.NoiseModel:
-    basis_gates = ["id", "rz", "sx", "cz"]
-    noise_model = aer_noise.NoiseModel(basis_gates=basis_gates)
-
-    if depolarizing_error:
-        noise_model.add_all_qubit_quantum_error(
-            aer_noise.depolarizing_error(depolarizing_error, 2), "cz"
-        )
-
-    if amplitude_damping_error:
-        noise_model.add_all_qubit_quantum_error(
-            aer_noise.amplitude_damping_error(amplitude_damping_error).tensor(
-                aer_noise.amplitude_damping_error(amplitude_damping_error)
-            ),
-            "cz",
-        )
-
-    if readout_error:
-        noise_model.add_all_qubit_readout_error(
-            aer_noise.ReadoutError(
-                [
-                    [1 - readout_error, readout_error],
-                    [readout_error, 1 - readout_error],
-                ]
-            )
-        )
-
-    return noise_model
-
-
-
 service = QiskitRuntimeService()
 
-backend = service.backend('ibm_fez')
-
-for opt_level in range(4):
-    agg_sample = []
-    job_names = [f"water_10e-5--fezO{opt_level}-{i}" for i in range(10)]
-    # job_names += ["test_run", "workload_run"]
-    for jn in job_names:
-        print(f"Submitting {jn}:")
-        try:
-            samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend, optimization_level=opt_level)
-        except:
-            continue
-
-        # Aggregate the samples for one final analysis
-        for i, s in enumerate(samples):
-            try:
-                agg_sample[i] = BitArray.concatenate_shots([agg_sample[i], s])
-            except IndexError:
-                agg_sample.append(deepcopy(s))
-
-        print(f"Analyzing {jn}:")
-        for rec_name, rec_fn in rec_methods:
-            record(rec_fn(samples), sampler=f"hardware_fezO{opt_level}", correction=rec_name)
-
-    # Do an aggregate one-shot
-    for rec_name, rec_fn in rec_methods:
-        record(rec_fn(agg_sample), sampler=f"hardware_fezO{opt_level}_agg", correction=rec_name)
-
-exit()
+backend = service.least_busy(
+    operational=True,
+    simulator=False,
+    min_num_qubits=127,
+    filters=lambda x: x.configuration().processor_type["family"] == "Heron",
+)
 
 # =====================================================================
 # Test on IBM Fez (higher error rate)
@@ -437,6 +396,7 @@ agg_sample = []
 job_names = [f"water_10e-5--fez-{i}" for i in range(10)]
 # job_names += ["test_run", "workload_run"]
 for jn in job_names:
+    # samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend)
     try:
         samples = sample_hardware(jn, norb, nele, or_list, S, backend=backend)
     except:
@@ -458,50 +418,6 @@ for jn in job_names:
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(agg_sample), sampler="hardware_fez_agg", correction=rec_name)
 
-exit()
-
-# =====================================================================
-# Do simulated noise models
-# =====================================================================
-
-sim_noise_models = [
-    ('sim_dep', lambda k: get_noise_model(depolarizing_error=k)),
-    ('sim_amp', lambda k: get_noise_model(amplitude_damping_error=k)),
-    ('sim_read', lambda k: get_noise_model(readout_error=k)),
-]
-# Do smaller steps. We don't care about completely noisey results
-hardware_k_vals = np.linspace(0.0, 0.15, 16)
-
-for (noise, noise_fn), k in product(sim_noise_models, hardware_k_vals):
-    samples_filename = "strings_" + noise + "k" + str(k) + ".npz"
-
-    samples_path = Path(samples_filename)
-    if samples_path.exists():
-        _data = np.load(samples_path.name, allow_pickle=True)
-        samples = [_data[f"arr_{i}"].item() for i in range(len(_data["S"]))]
-    else:
-        exit() # DEBUG: Prevent data overwrite
-        backend = AerSimulator(noise_model=noise_fn(k))
-        samples = sample_hardware("SIMULATED", norb, nele, or_list, S, backend=backend)
-
-        # Dump bitstrings to the disk so we don't have to re-run this
-        np.savez(
-            samples_filename,
-            *samples,
-            S=S,
-            meta=dict(
-                norb=norb,
-                nele=nele,
-                k=k
-            )
-        )
-
-    # Recover the strings!
-    for rec_name, rec_fn in rec_methods:
-        rec_samples = rec_fn(samples)
-        record(rec_samples, sampler="simulator", correction=rec_name, noise=noise, k=k)
-
-
 # =====================================================================
 # Do a reference noise-free calcualtion with many samples
 # =====================================================================
@@ -514,8 +430,8 @@ record(sim_sample, sampler="sampler_high")
 # =====================================================================
 weighted_k = []
 base_k = 0.1
-for i in np.linspace(-base_k, 2*base_k, 16):
-    weighted_k.append([base_k] + [base_k + i]*H["ng"])
+for i in np.linspace(-base_k, 2 * base_k, 16):
+    weighted_k.append([base_k] + [base_k + i] * H["ng"])
 
 sim_sample = sample_simulator(norb, nele, or_list, S)
 
@@ -573,14 +489,6 @@ for (noise, noise_fn), (rec_name, rec_fn), k in product(
 # =====================================================================
 # Do run hardware jobs!
 # =====================================================================
-service = QiskitRuntimeService()
-
-backend = service.least_busy(
-    operational=True,
-    simulator=False,
-    min_num_qubits=127,
-    filters=lambda x: x.configuration().processor_type["family"] == "Heron",
-)
 
 agg_sample = []
 job_names = [f"water_10e-5-{i}" for i in range(10)]
@@ -606,3 +514,130 @@ for jn in job_names:
 # Do an aggregate one-shot
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(agg_sample), sampler="hardware_agg", correction=rec_name)
+
+exit()
+
+# =====================================================================
+# Run on somulator with simulated error
+# =====================================================================
+
+from qiskit_aer import AerSimulator
+from qiskit_aer import noise as aer_noise
+
+
+def get_noise_model(
+    depolarizing_error: float = 0.0,
+    amplitude_damping_error: float = 0.0,
+    readout_error: float = 0.0,
+) -> aer_noise.NoiseModel:
+    basis_gates = ["id", "rz", "sx", "cz"]
+    noise_model = aer_noise.NoiseModel(basis_gates=basis_gates)
+
+    if depolarizing_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.depolarizing_error(depolarizing_error, 2), "cz"
+        )
+
+    if amplitude_damping_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.amplitude_damping_error(amplitude_damping_error).tensor(
+                aer_noise.amplitude_damping_error(amplitude_damping_error)
+            ),
+            "cz",
+        )
+
+    if readout_error:
+        noise_model.add_all_qubit_readout_error(
+            aer_noise.ReadoutError(
+                [
+                    [1 - readout_error, readout_error],
+                    [readout_error, 1 - readout_error],
+                ]
+            )
+        )
+
+    return noise_model
+
+
+# =====================================================================
+# Do simulated noise models
+# =====================================================================
+
+sim_noise_models = [
+    ("sim_dep", lambda k: get_noise_model(depolarizing_error=k)),
+    ("sim_amp", lambda k: get_noise_model(amplitude_damping_error=k)),
+    ("sim_read", lambda k: get_noise_model(readout_error=k)),
+]
+# Do smaller steps. We don't care about completely noisey results
+hardware_k_vals = np.linspace(0.0, 0.20, 21)
+
+for (noise, noise_fn), k in product(sim_noise_models, hardware_k_vals):
+    samples_filename = "strings_" + noise + "k" + str(k) + ".npz"
+
+    samples_path = Path(samples_filename)
+    if samples_path.exists():
+        _data = np.load(samples_path.name, allow_pickle=True)
+        samples = [_data[f"arr_{i}"].item() for i in range(len(_data["S"]))]
+    else:
+        exit()  # DEBUG: Prevent data overwrite
+        backend = AerSimulator(noise_model=noise_fn(k))
+        samples = sample_hardware("SIMULATED", norb, nele, or_list, S, backend=backend)
+
+        # Dump bitstrings to the disk so we don't have to re-run this
+        np.savez(samples_filename, *samples, S=S, meta=dict(norb=norb, nele=nele, k=k))
+
+    # Recover the strings!
+    for rec_name, rec_fn in rec_methods:
+        rec_samples = rec_fn(samples)
+        record(rec_samples, sampler="simulator", correction=rec_name, noise=noise, k=k)
+
+
+# =====================================================================
+# Sample at various levels of optimization
+# =====================================================================
+
+service = QiskitRuntimeService()
+
+backend = service.backend("ibm_fez")
+
+for opt_level in range(4):
+    agg_sample = []
+    job_names = [f"water_10e-5--fezO{opt_level}-{i}" for i in range(10)]
+    # job_names += ["test_run", "workload_run"]
+    for jn in job_names:
+        print(f"Submitting {jn}:")
+        try:
+            samples = sample_hardware(
+                jn,
+                norb,
+                nele,
+                or_list,
+                S,
+                backend=backend,
+                optimization_level=opt_level,
+            )
+        except:
+            continue
+
+        # Aggregate the samples for one final analysis
+        for i, s in enumerate(samples):
+            try:
+                agg_sample[i] = BitArray.concatenate_shots([agg_sample[i], s])
+            except IndexError:
+                agg_sample.append(deepcopy(s))
+
+        print(f"Analyzing {jn}:")
+        for rec_name, rec_fn in rec_methods:
+            record(
+                rec_fn(samples),
+                sampler=f"hardware_fezO{opt_level}",
+                correction=rec_name,
+            )
+
+    # Do an aggregate one-shot
+    for rec_name, rec_fn in rec_methods:
+        record(
+            rec_fn(agg_sample),
+            sampler=f"hardware_fezO{opt_level}_agg",
+            correction=rec_name,
+        )

@@ -234,10 +234,6 @@ def rec(s):
     return recovery(s, H, recovery_fn=frc)
 
 
-n_core = 40  # Zero based
-n_elec_core = 82
-n_cas = 14
-
 angles = [
     "001",
     "010",
@@ -260,13 +256,24 @@ angles = [
     "180",
 ]
 spin_mult = ["sing", "trip"]
+active_space = ["1010", "1414"]
 
 # for (smult, angle) in product(["sing"], angles[9:]):
 # for smult, angle in product(["trip"], ["180"]):
-for smult, angle in product(spin_mult, ["180", "090"]):
+for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
 
+    print("==============", space, smult, angle, "==============")
+
+    # Harcode the orbital selections
+    if space == "1414":
+        active_orbs = range(41,55)
+    else: # 1010
+        active_orbs = range(43,53)
+
+    # Paper used the same orbitals
     filename = f"stil_{angle}_14_{smult}.molden"
     path = f"stilbene/Stilbene1414/CAS_Orbs/{filename}"
+    sampler_name = f"{smult}_{angle}_{space}"
 
     # Load the molden file
     (mol, mo_energy, mo_coeff, mo_occ, irrep, spins) = molden.load(path)
@@ -289,7 +296,7 @@ for smult, angle in product(spin_mult, ["180", "090"]):
     mf.mo_occ = mo_occ
     mf.mo_coeff = mo_coeff.copy()
 
-    H = extract_hamiltonian(mf, active_space=range(41,55))
+    H = extract_hamiltonian(mf, active_space=active_orbs)
     H = cholesky_decomposition(H, 1000, 1e-5)
 
     norb = H["norb"]
@@ -307,8 +314,6 @@ for smult, angle in product(spin_mult, ["180", "090"]):
     S, info = optimal_shot_allocation(
         H, target_precision=None, target_samples=n_samples
     )
-
-    sampler_name = f"{smult}_{angle}"
 
     for i, R in enumerate(or_list):
         rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
