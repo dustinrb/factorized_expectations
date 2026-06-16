@@ -1,19 +1,28 @@
 """Methods for recovering signal from the noise!"""
-from typing import Sequence
+from extraferm.utils import generic_to_compatible
 
-from copy import deepcopy
-from qiskit_addon_sqd.counts import bit_array_to_arrays as ba_to_arrays
-from qiskit_addon_sqd.configuration_recovery import _bipartite_bitstring_correcting, recover_configurations
-from qiskit.primitives import BitArray
 from collections import defaultdict
+from copy import deepcopy
+from typing import Any, Sequence
+import ffsim
+
 import numpy as np
-from circuits import calculate_energy
+from numpy.typing import NDArray
+from qiskit.primitives import BitArray
+from qiskit_addon_sqd.configuration_recovery import (
+    _bipartite_bitstring_correcting,
+    recover_configurations,
+)
+from qiskit_addon_sqd.counts import bit_array_to_arrays as ba_to_arrays
+import extraferm
+
+from circuits import calculate_energy, make_circuit
+
 
 try:
     from fulqrum.core.sqd import recover_configurations as frc
 except ImportError:
     frc = None
-
 
 
 def recover_configurations_individal(
@@ -49,7 +58,9 @@ def recover_configurations_individal(
     """
     rng = np.random.default_rng(rand_seed)
     if num_elec_a < 0 or num_elec_b < 0:
-        raise ValueError("The numbers of electrons must be specified as non-negative integers.")
+        raise ValueError(
+            "The numbers of electrons must be specified as non-negative integers."
+        )
 
     corrected_dict: defaultdict[str, float] = defaultdict(float)
 
@@ -63,7 +74,10 @@ def recover_configurations_individal(
         n_recovery = max(int(np.rint(freq * num_shots)), 1)
 
         # Only recover strings which are incorrect
-        if bitstring[:norb].sum() == num_elec_a and bitstring[norb:].sum() == num_elec_b:
+        if (
+            bitstring[:norb].sum() == num_elec_a
+            and bitstring[norb:].sum() == num_elec_b
+        ):
             bs_str = "".join("1" if bit else "0" for bit in bitstring)
             corrected_dict[bs_str] += n_recovery
             continue
@@ -86,13 +100,9 @@ def recover_configurations_individal(
 
     return bs_mat_out, freqs_out
 
+
 def recover_configurations_fulqrum(
-    bit_array,
-    probs,
-    occs: tuple[Sequence[int], Sequence[int]],
-    nea,
-    neb,
-    *extra_args
+    bit_array, probs, occs: tuple[Sequence[int], Sequence[int]], nea, neb, *extra_args
 ):
     """
     Normalize the call signature for the fulqrum recovery configuration method
@@ -100,18 +110,16 @@ def recover_configurations_fulqrum(
 
     if frc is None:
         raise Exception("Please install fulqrum to use this method.")
-    bit_strs = [
-        "".join("1" if i else "0" for i in row)
-        for row in bit_array
-    ]
+    bit_strs = ["".join("1" if i else "0" for i in row) for row in bit_array]
     rec_bits, rec_probs = frc(
         # bit_array,
         bit_strs,
         probs,
-        occs[0], occs[1], # DEBUG Fulqrum
+        occs[0],
+        occs[1],  # DEBUG Fulqrum
         nea,
         neb,
-        *extra_args
+        *extra_args,
     )
 
     if isinstance(rec_bits[0], str):
@@ -122,7 +130,7 @@ def recover_configurations_fulqrum(
         rec_bits = bit_array
 
     # Let's make sure that we are in the right
-    return rec_bits, rec_probs
+    return rec_bits.astype(int), rec_probs
 
 
 def bool_to_str(ba):
@@ -131,12 +139,12 @@ def bool_to_str(ba):
 
 def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitArray:
     """Converts a bit array and probability to a finite number of samples"""
-    rec_bit_counts = (prob * size_est)
+    rec_bit_counts = prob * size_est
 
     # Check for problems
     for _ in range(count_fix_cylces):
         if rec_bit_counts.sum() > size_est:
-            break # Will throw an exception later
+            break  # Will throw an exception later
 
         remainder = rec_bit_counts % 1.0
         suspect_mask = (remainder < 0.98) & (remainder > 1e-5)
@@ -155,8 +163,7 @@ def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitA
 
     # BUG: This will throw in error if all the strings are post-selected away
     _bits = BitArray.from_counts(
-        {b: c for b, c in zip(rec_bit_strs, int_counts)},
-        bit_array.shape[1]
+        {b: c for b, c in zip(rec_bit_strs, int_counts)}, bit_array.shape[1]
     )
 
     # Last sanity check, integer conversion...
@@ -205,9 +212,9 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
 
     # Let's do some probabilistic filtering
     for i in range(len(samples)):
-        data= samples[i].to_bool_array()
+        data = samples[i].to_bool_array()
         cov = np.cov(data.T).shape
-        mean =  data.mean(axis=0)
+        mean = data.mean(axis=0)
 
         # I don't love this but...
         if recovery_fn is recover_configurations:
@@ -217,15 +224,59 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
 
         bit_array, probs = ba_to_arrays(samples[i])
         rec_bits, rec_probs = recovery_fn(
-            bit_array,
-            probs,
-            (occs[i][:norb], occs[i][norb:]),
-            nea,
-            neb,
-            *extra_args
+            bit_array, probs, (occs[i][:norb], occs[i][norb:]), nea, neb, *extra_args
         )
 
         # Let's make sure that we are in the right
         samples[i] = (rec_bits, rec_probs, samples[i].num_shots)
 
     return samples
+
+
+def extraferm_postselect(
+    samples: list[tuple[NDArray, NDArray, int]],
+    H: dict[str, Any],
+    *,
+    thresh=-4,
+    options: None | dict[str, Any] = None,
+):
+    """Post selects on the probability calculated with ExtraFerm"""
+    if isinstance(samples[0], BitArray):
+        raise ValueError("Cannot handle BitArrays. Perhaps call `recovery` first?")
+
+    if "or_list" not in H:
+        raise ValueError("Hamiltonian dict does not have key `or_list`")
+
+    extra_samples: list[tuple[NDArray, NDArray, int]] = []
+    or_list = H["or_list"]
+    norb = H['norb']
+    nele = H['nele']
+
+    for i, rot in enumerate(or_list):
+        circ = make_circuit(norb, nele, slater_rotation=rot)
+        strs, ps, nshots = samples[i]
+
+        int_strs = ffsim.states.bitstring.convert_bitstring_type(
+            strs,
+            input_type=ffsim.BitstringType.BIT_ARRAY,
+            output_type=ffsim.BitstringType.INT,
+            length=2 * norb
+        )
+
+        # TODO: Figure out how many samples to take for larger circuits
+        probs = extraferm.outcome_probabilities(
+            circuit=generic_to_compatible(circ),
+            outcome_states=int_strs
+        )
+        log_probs = np.log10(probs)
+
+        # Filter out low-probability bitstrings
+        filter_idx = log_probs >= thresh
+        strs_new = strs[filter_idx]
+        ps_new = ps[filter_idx]
+        N_ps = ps_new.sum()
+        n_shots_new = nshots * N_ps
+        ps_new /= N_ps
+        extra_samples.append((strs_new, ps_new, n_shots_new))
+
+    return extra_samples
