@@ -11,7 +11,11 @@ from pyscf import scf, tools
 from qiskit.primitives import BitArray
 from qiskit_ibm_runtime import QiskitRuntimeService
 
-from circuits import calculate_energy, one_norm
+from qiskit_aer import AerSimulator
+from qiskit_aer import noise as aer_noise
+
+
+from circuits import calculate_energy, one_norm, make_circuit
 from local_subs import (
     cholesky_decomposition,
     extract_hamiltonian,
@@ -25,7 +29,6 @@ from noise_models import (
 )
 from recovery import extraferm_postselect, postselect, recovery
 from recovery import recover_configurations_fulqrum as frc
-from recovery import recover_configurations_individal as rci
 from sampling import sample_hardware, sample_simulator
 
 FCIDUMP_PATH = (
@@ -198,6 +201,41 @@ def record_occs(
         )
 
 
+def _vN_entropy(rot_idx) -> float:
+    circ = make_circuit(norb, nele, slater_rotation=or_list[rot_idx])
+    circ.remove_final_measurements()
+
+    from qiskit import QuantumCircuit, QuantumRegister
+    from qiskit import generate_preset_pass_manager
+    import qiskit_aer.library
+    from qiskit import quantum_info
+
+    reg = QuantumRegister(norb, name="q")
+    circ_new = QuantumCircuit(reg)
+
+    pm = generate_preset_pass_manager(backend=backend)
+    circ_isa: QuantumCircuit = pm.run(circ)
+
+    alpha_q = set(range(7))
+    beta_q = set(range(7, 14))
+    for p in circ_isa:
+        qidx = [i._index for i in p.qubits]
+        if beta_q.intersection(set(qidx)):
+            if alpha_q.intersection(qidx):
+                raise Exception("WHAT IN THE FUCK")
+            continue
+        circ_new.append(p.operation, qidx)
+    qiskit_aer.library.save_density_matrix(circ_new)
+    qiskit_aer.library.save_density_matrix(circ_isa)
+
+    res = backend.run(circ_new).result()
+    dm = res.data()["density_matrix"]
+    vN_entropy = quantum_info.entropy(dm)
+    print(noise, f"c={cidx},k={k: .4f}:", vN_entropy)
+    return (vN_entropy)
+    if noise == "sim_dep":
+        ent_vals[cidx].append(vN_entropy)
+
 def record_post_error(
     bits,
     nshots: int,
@@ -223,7 +261,8 @@ def record_post_error(
         for e, w in zip(ele_error, freq):
             counts[e] += w
 
-    # assert np.abs(sum(counts.values()) - 1.0) < 1e-3
+    # Calculate the von Neumon entropy for the circuit
+
 
     for e, w in counts.items():
         print(
@@ -344,18 +383,105 @@ def record_terms(
     )
 
 
+# Configure the term contribution logging
+actual_counts_file = open(f"counts{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rot",
+    "S",
+    "n_samples",
+    sep=",",
+    file=actual_counts_file,
+)
+
+def _get_sample_counts(sample: BitArray | tuple) -> int:
+    if isinstance(sample, BitArray):
+        return sample.num_shots
+    else:
+        # Last should be the total number of shots
+        return sample[-1]
+
+def record_actual_counts(
+    samples: list[BitArray] | list[tuple],
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+    print_res: bool = True,
+):
+    """
+    Given a set of samples, calculate the energy and record to the CSV file
+    """
+    importance = S / S.sum()
+    for ridx, sample in enumerate(samples):
+
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            ridx,
+            importance[ridx],
+            _get_sample_counts(sample),
+            sep=",",
+            file=actual_counts_file,
+        )
+
+
 def record(*args, **kwargs):
     if "k" in kwargs and isinstance(kwargs["k"], list):
         k = kwargs["k"]
         kwargs["k"] = k[1] - k[0]
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
+    record_actual_counts(*args, **kwargs)
 
 
 def ef_recovery(samples, H, thresh):
     rec = recovery(samples, H, recovery_fn=frc)
     return extraferm_postselect(rec, H, thresh=thresh)
 
+def get_noise_model(
+    depolarizing_error: float = 0.0,
+    amplitude_damping_error: float = 0.0,
+    readout_error: float = 0.0,
+) -> aer_noise.NoiseModel:
+    basis_gates = ["id", "rz", "sx", "cz"]
+    noise_model = aer_noise.NoiseModel(basis_gates=basis_gates)
+
+    if depolarizing_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.depolarizing_error(depolarizing_error, 2), "cz"
+        )
+
+    if amplitude_damping_error:
+        noise_model.add_all_qubit_quantum_error(
+            aer_noise.amplitude_damping_error(amplitude_damping_error).tensor(
+                aer_noise.amplitude_damping_error(amplitude_damping_error)
+            ),
+            "cz",
+        )
+
+    if readout_error:
+        noise_model.add_all_qubit_readout_error(
+            aer_noise.ReadoutError(
+                [
+                    [1 - readout_error, readout_error],
+                    [readout_error, 1 - readout_error],
+                ]
+            )
+        )
+
+    return noise_model
+
+sim_noise_models = [
+    ("sim_dep", lambda k: get_noise_model(depolarizing_error=k)),
+    ("sim_amp", lambda k: get_noise_model(amplitude_damping_error=k)),
+    ("sim_read", lambda k: get_noise_model(readout_error=k)),
+]
 
 # Create noise models
 noise_models = [
@@ -370,9 +496,12 @@ rec_methods = [
     (None, lambda s: s),  # Noop
     ("postselect", lambda s: postselect(s, H)),
     ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
+    ("extraferm_-1", lambda s: ef_recovery(s, H, -1)),
     ("extraferm_-2", lambda s: ef_recovery(s, H, -2)),
+    ("extraferm_-3", lambda s: ef_recovery(s, H, -3)),
     ("extraferm_-4", lambda s: ef_recovery(s, H, -4)),
-    ("extraferm_-8", lambda s: ef_recovery(s, H, -8)),
+    ("extraferm_-5", lambda s: ef_recovery(s, H, -5)),
+    ("extraferm_-6", lambda s: ef_recovery(s, H, -6)),
     # ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
 
@@ -439,6 +568,8 @@ for (noise, noise_fn), (rec_name, rec_fn), k in product(
     noise_models, rec_methods, weighted_k
 ):
     if noise is None:
+        continue
+    if rec_name is not None and rec_name.startswith("extra"):
         continue
     if noise == "valid" and rec_name in ["postselect", "recovery", "irecovery"]:
         continue
@@ -515,59 +646,11 @@ for jn in job_names:
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(agg_sample), sampler="hardware_agg", correction=rec_name)
 
-exit()
-
-# =====================================================================
-# Run on somulator with simulated error
-# =====================================================================
-
-from qiskit_aer import AerSimulator
-from qiskit_aer import noise as aer_noise
-
-
-def get_noise_model(
-    depolarizing_error: float = 0.0,
-    amplitude_damping_error: float = 0.0,
-    readout_error: float = 0.0,
-) -> aer_noise.NoiseModel:
-    basis_gates = ["id", "rz", "sx", "cz"]
-    noise_model = aer_noise.NoiseModel(basis_gates=basis_gates)
-
-    if depolarizing_error:
-        noise_model.add_all_qubit_quantum_error(
-            aer_noise.depolarizing_error(depolarizing_error, 2), "cz"
-        )
-
-    if amplitude_damping_error:
-        noise_model.add_all_qubit_quantum_error(
-            aer_noise.amplitude_damping_error(amplitude_damping_error).tensor(
-                aer_noise.amplitude_damping_error(amplitude_damping_error)
-            ),
-            "cz",
-        )
-
-    if readout_error:
-        noise_model.add_all_qubit_readout_error(
-            aer_noise.ReadoutError(
-                [
-                    [1 - readout_error, readout_error],
-                    [readout_error, 1 - readout_error],
-                ]
-            )
-        )
-
-    return noise_model
-
 
 # =====================================================================
 # Do simulated noise models
 # =====================================================================
 
-sim_noise_models = [
-    ("sim_dep", lambda k: get_noise_model(depolarizing_error=k)),
-    ("sim_amp", lambda k: get_noise_model(amplitude_damping_error=k)),
-    ("sim_read", lambda k: get_noise_model(readout_error=k)),
-]
 # Do smaller steps. We don't care about completely noisey results
 hardware_k_vals = np.linspace(0.0, 0.20, 21)
 
@@ -579,7 +662,9 @@ for (noise, noise_fn), k in product(sim_noise_models, hardware_k_vals):
         _data = np.load(samples_path.name, allow_pickle=True)
         samples = [_data[f"arr_{i}"].item() for i in range(len(_data["S"]))]
     else:
-        exit()  # DEBUG: Prevent data overwrite
+        print(f"Didn't find strings file {samples_filename}")
+        print("NOOOOO! We aren't rerunning simulations.")
+        continue # DEBUG: Prevent data overwrite
         backend = AerSimulator(noise_model=noise_fn(k))
         samples = sample_hardware("SIMULATED", norb, nele, or_list, S, backend=backend)
 
@@ -591,6 +676,7 @@ for (noise, noise_fn), k in product(sim_noise_models, hardware_k_vals):
         rec_samples = rec_fn(samples)
         record(rec_samples, sampler="simulator", correction=rec_name, noise=noise, k=k)
 
+exit()
 
 # =====================================================================
 # Sample at various levels of optimization
