@@ -1,8 +1,10 @@
 """Methods for sampling from simulated and real hardware"""
+from qiskit_ibm_runtime.batch import Batch
 
 from pathlib import Path
 
 import ffsim
+import qiskit
 from qiskit.primitives import BitArray
 from qiskit.transpiler import generate_preset_pass_manager
 from qiskit_aer import AerSimulator
@@ -12,6 +14,8 @@ import numpy as np
 
 from local_subs import make_circuit
 
+
+class JobNotFinished(Exception): ...
 
 def sample_simulator(
     norb,
@@ -83,6 +87,7 @@ def sample_hardware(
     default_shots=1000,
     backend=None,
     optimization_level=2,
+    DD=0,
 ) -> list[BitArray]:
 
     # Get the job ID from disk
@@ -144,10 +149,41 @@ def sample_hardware(
             make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list
         ]
 
+        # Check if we are running in batch mode
+        if isinstance(backend, Batch):
+            hw_backend = backend._backend
+        else:
+            hw_backend = backend
         pm = generate_preset_pass_manager(
-            backend=backend, optimization_level=optimization_level
+            backend=hw_backend, optimization_level=optimization_level
         )
-        qc_list = pm.run(qc_list)
+        qc_list: list[qiskit.QuantumCircuit] = pm.run(qc_list)
+
+        # Do a dynamic decoupling-like procedure to extend circuite length
+        if DD:
+            for circ in qc_list:
+                # Save measurement info so we can reconstruct it later
+                q_measure = [g.qubits[0]._index for g in circ if g.name == "measure"]
+                c_measure = [g.clbits[0]._index for g in circ if g.name == "measure"]
+                cr = qiskit.ClassicalRegister(len(c_measure), name="meas")
+
+                circ.remove_final_measurements(inplace=True)
+
+                # Select unique qubits (with gates)
+                active_qubits = set()
+                for op in circ.data:
+                    active_qubits.update(op.qubits)
+
+                circ.barrier()
+
+                # Apply to each qubit
+                for q in active_qubits:
+                    for _ in range(DD):
+                        circ.x(q)
+                        circ.x(q)
+                circ.add_register(cr)
+                circ.barrier()
+                circ.measure(q_measure, c_measure)
 
         pubs = [
             (
@@ -171,7 +207,7 @@ def sample_hardware(
                 f.write(job.job_id())
             print(f"Job ID: {job.job_id()}")
             print("Run again after jobs have finished.")
-            raise Exception("Jobs have been submitted! Just wait for them to finish")
+            raise JobNotFinished("Jobs have been submitted! Just wait for them to finish")
 
     # Collect BitArrays
     samples = []
