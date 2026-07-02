@@ -1,21 +1,13 @@
-from itertools import product
-from sampling import sample_simulator, sample_hardware, sample_slater, random_valid_samples, random_samples
-from noise_models import apply_readout_noise, apply_depolarizing_noise, apply_vaild_noise
+from sampling import sample_slater, random_valid_samples, random_samples
 import ffsim
-from qiskit_ibm_runtime import QiskitRuntimeService
-from circuits import extract_hamiltonian, recompute_hf_energy, optimal_shot_allocation, cholesky_decomposition, one_norm, calculate_energy
+from circuits import extract_hamiltonian, optimal_shot_allocation, cholesky_decomposition, calculate_energy
 import numpy as np
-import numpy.typing as npt
 import numpy.linalg as LA
 from pyscf import tools, scf, mcscf, gto
 from qiskit.primitives import BitArray
-from copy import deepcopy
-from scipy.stats import multivariate_normal
-from recovery import postselect, recovery
-from pathlib import Path
-from recovery import recover_configurations_individal as rci, recover_configurations_fulqrum as frc
+from recovery import recovery
+from recovery import recover_configurations_fulqrum as frc
 from collections import defaultdict
-from pyscf.tools import fcidump
 
 n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
@@ -282,7 +274,7 @@ for NNR in bond_length:
         # Return only the real portion of the diagonal
         occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
         H["occ_exact"].append(occs)  # Flip to put in qubit ordering. Save for later
-        print(f"exact", None, None, NNR, i, 0.0, 0.0, 0.0, *occs, sep=",", file=occ_file)
+        print("exact", None, None, NNR, i, 0.0, 0.0, 0.0, *occs, sep=",", file=occ_file)
 
     true_samples = sample_slater(norb, nele, or_list, S)
     record(true_samples, sampler="simulated", k=NNR)
