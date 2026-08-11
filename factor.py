@@ -10,6 +10,7 @@ import numpy.typing as npt
 from pyscf import scf, tools
 from qiskit.primitives import BitArray
 from qiskit_ibm_runtime import QiskitRuntimeService
+import functools
 
 from qiskit_aer import AerSimulator
 from qiskit_aer import noise as aer_noise
@@ -59,6 +60,18 @@ mf_as.kernel()
 # ----- DF of the Hamiltonian
 
 H = extract_hamiltonian(mf_as)
+
+
+# from pyscf import fci
+# H = cholesky_decomposition(H, 1000, 1e-5)
+# A = H['h0e']
+# L = H['h2e']
+# T = H['h1e'] + 0.5*np.einsum('pqg,qrg->pr',L,L)
+# V = np.einsum('prg,qsg->prqs',L,L)
+# e, fcivec = fci.direct_spin1.kernel(T, V, H['norb'], H['nele'], verbose=5)
+# print(e+A)
+# exit()
+
 H = cholesky_decomposition(H, 1000, 1e-5)
 norb = H["norb"]
 nele = H["nele"]
@@ -201,40 +214,6 @@ def record_occs(
         )
 
 
-def _vN_entropy(rot_idx) -> float:
-    circ = make_circuit(norb, nele, slater_rotation=or_list[rot_idx])
-    circ.remove_final_measurements()
-
-    from qiskit import QuantumCircuit, QuantumRegister
-    from qiskit import generate_preset_pass_manager
-    import qiskit_aer.library
-    from qiskit import quantum_info
-
-    reg = QuantumRegister(norb, name="q")
-    circ_new = QuantumCircuit(reg)
-
-    pm = generate_preset_pass_manager(backend=backend)
-    circ_isa: QuantumCircuit = pm.run(circ)
-
-    alpha_q = set(range(7))
-    beta_q = set(range(7, 14))
-    for p in circ_isa:
-        qidx = [i._index for i in p.qubits]
-        if beta_q.intersection(set(qidx)):
-            if alpha_q.intersection(qidx):
-                raise Exception("WHAT IN THE FUCK")
-            continue
-        circ_new.append(p.operation, qidx)
-    qiskit_aer.library.save_density_matrix(circ_new)
-    qiskit_aer.library.save_density_matrix(circ_isa)
-
-    res = backend.run(circ_new).result()
-    dm = res.data()["density_matrix"]
-    vN_entropy = quantum_info.entropy(dm)
-    print(noise, f"c={cidx},k={k: .4f}:", vN_entropy)
-    return (vN_entropy)
-    if noise == "sim_dep":
-        ent_vals[cidx].append(vN_entropy)
 
 def record_post_error(
     bits,
@@ -249,7 +228,7 @@ def record_post_error(
 ):
     nele = bits.sum(axis=1)
     ele_error = nele - target_ele
-    # Best effor integer conversion lol
+    # Best effort integer conversion lol
     ele_error = np.rint(ele_error).astype(int)
 
     # The weigting making this difficult lol. Not the most efficient but it should work
@@ -393,6 +372,8 @@ print(
     "rot",
     "S",
     "n_samples",
+    "entropy_vN",
+    "entropy_shan",
     sep=",",
     file=actual_counts_file,
 )
@@ -403,6 +384,62 @@ def _get_sample_counts(sample: BitArray | tuple) -> int:
     else:
         # Last should be the total number of shots
         return sample[-1]
+
+@functools.cache
+def _vN_entropy(rot_idx: int, k: float, noise: str) -> float:
+
+    if noise not in sim_noise_models_dict:
+        return 0.0
+
+    # these are defined after this functionns
+    global sim_noise_models
+    global or_list
+    backend = AerSimulator(
+        method='density_matrix',
+        noise_model=sim_noise_models_dict[noise](k)
+    )
+    circ = make_circuit(norb, nele, slater_rotation=or_list[rot_idx])
+    circ.remove_final_measurements()
+
+    from qiskit import QuantumCircuit, QuantumRegister
+    from qiskit import generate_preset_pass_manager
+    import qiskit_aer.library
+    from qiskit import quantum_info
+
+    reg = QuantumRegister(norb, name="q")
+    circ_new = QuantumCircuit(reg)
+
+    pm = generate_preset_pass_manager(backend=backend)
+    circ_isa: QuantumCircuit = pm.run(circ)
+
+    alpha_q = set(range(7))
+    beta_q = set(range(7, 14))
+    for p in circ_isa:
+        qidx = [i._index for i in p.qubits]
+        if beta_q.intersection(set(qidx)):
+            if alpha_q.intersection(qidx):
+                raise Exception("Mixing of alpha-beta rotations")
+            continue
+        circ_new.append(p.operation, qidx)
+    qiskit_aer.library.save_density_matrix(circ_new)
+    qiskit_aer.library.save_density_matrix(circ_isa)
+
+    res = backend.run(circ_new).result()
+    dm = res.data()["density_matrix"]
+    vN_entropy = quantum_info.entropy(dm)
+    return vN_entropy
+
+def _shannon_entropy(shots):
+    from qiskit import quantum_info
+    if isinstance(shots, BitArray):
+        samples = shots.to_bool_array()
+    else:
+        # Last should be the total number of shots
+        samples = shots[0]
+
+    _, counts = np.unique(samples, axis=0, return_counts=True)
+    return quantum_info.shannon_entropy(counts / counts.sum())
+
 
 def record_actual_counts(
     samples: list[BitArray] | list[tuple],
@@ -426,6 +463,8 @@ def record_actual_counts(
             ridx,
             importance[ridx],
             _get_sample_counts(sample),
+            _vN_entropy(ridx, k, noise),
+            _shannon_entropy(sample),
             sep=",",
             file=actual_counts_file,
         )
@@ -482,6 +521,7 @@ sim_noise_models = [
     ("sim_amp", lambda k: get_noise_model(amplitude_damping_error=k)),
     ("sim_read", lambda k: get_noise_model(readout_error=k)),
 ]
+sim_noise_models_dict = {k: v for k, v in sim_noise_models}
 
 # Create noise models
 noise_models = [
