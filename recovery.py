@@ -1,9 +1,10 @@
 """Methods for recovering signal from the noise!"""
+from pathlib import Path
 from extraferm.utils import generic_to_compatible
 
 from collections import defaultdict
 from copy import deepcopy
-from typing import Any, Sequence
+from typing import Any, Sequence, cast
 import ffsim
 
 import numpy as np
@@ -15,8 +16,9 @@ from qiskit_addon_sqd.configuration_recovery import (
 )
 from qiskit_addon_sqd.counts import bit_array_to_arrays as ba_to_arrays
 import extraferm
+from datetime import datetime
 
-from circuits import calculate_energy, make_circuit
+from circuits import make_circuit
 
 
 try:
@@ -174,8 +176,8 @@ def arrays_to_bs(bit_array, prob, size_est: int, *, count_fix_cylces=10) -> BitA
 
 def _post_select(norb, nele, bitstrings) -> BitArray:
     bools = bitstrings.to_bool_array()
-    alpha_post = np.sum(bools[:, :norb], axis=1) == nele[0]
-    beta_post = np.sum(bools[:, norb:], axis=1) == nele[1]
+    alpha_post = np.sum(bools[:, norb:], axis=1) == nele[0]
+    beta_post = np.sum(bools[:, :norb], axis=1) == nele[1]
     post_selection = alpha_post & beta_post
     bitstrings = BitArray.from_bool_array(bools[post_selection, :])
     return bitstrings
@@ -233,12 +235,11 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
     return samples
 
 
-def extraferm_postselect(
+def extraferm_probs(
     samples: list[tuple[NDArray, NDArray, int]],
     H: dict[str, Any],
-    *,
-    thresh=-4,
-    options: None | dict[str, Any] = None,
+    cache_file: str | None = None,
+    **options
 ):
     """Post selects on the probability calculated with ExtraFerm"""
     if isinstance(samples[0], BitArray):
@@ -247,10 +248,23 @@ def extraferm_postselect(
     if "or_list" not in H:
         raise ValueError("Hamiltonian dict does not have key `or_list`")
 
-    extra_samples: list[tuple[NDArray, NDArray, int]] = []
+    # Try to read from cache
+    if cache_file is not None and Path(cache_file).exists():
+        cache_data = np.load(cache_file)
+        if "traj_count" in cache_data:
+            if cache_data["traj_count"].item() == options.get("trajectory_count", -1):
+                breakpoint()
+                return [cache_data[f"probs_{i}"] for i in range(len(samples))]
+        write_cache = True
+    else:
+        write_cache = False
+
     or_list = H["or_list"]
     norb = H['norb']
     nele = H['nele']
+
+    sample_probs = []
+    prob_times = []
 
     for i, rot in enumerate(or_list):
         circ = make_circuit(norb, nele, slater_rotation=rot)
@@ -263,20 +277,76 @@ def extraferm_postselect(
             length=2 * norb
         )
 
-        # TODO: Figure out how many samples to take for larger circuits
+        s = datetime.now()
         probs = extraferm.outcome_probabilities(
             circuit=generic_to_compatible(circ),
-            outcome_states=int_strs
+            outcome_states=int_strs,
+            **options
         )
-        log_probs = np.log10(probs)
+        s = datetime.now() - s
+        sample_probs.append(probs)
+        prob_times.append(s.total_seconds())
+
+    if write_cache:
+        cache_data = dict(cache_data)
+        cache_data.update({f"probs_{i}": sample_probs[i] for i in range(len(sample_probs))})
+        cache_data["traj_count"] = options.get("trajectory_count", None)
+        cache_data["prob_times"] = np.array(prob_times)
+        np.savez(cache_file, **cache_data)
+
+    return sample_probs
+
+def extraferm_postselect(
+    samples: list[tuple[NDArray, NDArray, int]],
+    H: dict[str, Any],
+    *,
+    thresh=-4,
+    probs: None | list[NDArray[np.float64]]=None,
+    **ef_options,
+):
+    if isinstance(samples[0], BitArray):
+        raise ValueError("Cannot handle BitArrays. Perhaps call `recovery` first?")
+    extra_samples: list[tuple[NDArray, NDArray, int]] = []
+
+    if probs is None:
+        probs = extraferm_probs(samples, H, **ef_options)
+
+    for s, p in zip(samples, probs):
+        strs, ps, nshots = s
+        # TODO: Figure out how many samples to take for larger circuits
+        log_probs = np.log10(p)
 
         # Filter out low-probability bitstrings
         filter_idx = log_probs >= thresh
         strs_new = strs[filter_idx]
         ps_new = ps[filter_idx]
+
+        # Renormalize!
         N_ps = ps_new.sum()
         n_shots_new = nshots * N_ps
         ps_new /= N_ps
         extra_samples.append((strs_new, ps_new, n_shots_new))
+
+    return extra_samples
+
+def extraferm_prob_replace(
+    samples: list[tuple[NDArray, NDArray, int]],
+    H: dict[str, Any],
+    *,
+    probs: None | list[NDArray[np.float64]]=None,
+    **ef_options,
+):
+    if isinstance(samples[0], BitArray):
+        raise ValueError("Cannot handle BitArrays. Perhaps call `recovery` first?")
+    extra_samples: list[tuple[NDArray, NDArray, int]] = []
+
+    if probs is None:
+        probs = extraferm_probs(samples, H, **ef_options)
+
+    # Simply reweight the probabilities to a new value
+    for s, p in zip(samples, probs):
+        strs, ps, nshots = s
+        ps_new = p / p.sum()
+        extra_samples.append((strs, ps_new, nshots))
 
     return extra_samples
