@@ -1,5 +1,6 @@
+from qiskit_ibm_runtime.qiskit_runtime_service import QiskitRuntimeService
 from itertools import product
-from sampling import sample_slater
+from sampling import sample_slater, sample_hardware
 from noise_models import apply_readout_noise, apply_depolarizing_noise, apply_vaild_noise
 import ffsim
 from circuits import extract_hamiltonian, optimal_shot_allocation, cholesky_decomposition, calculate_energy
@@ -19,9 +20,11 @@ FCIDUMP_PATH = (
 
 n_samples = 1e7
 k_vals = np.linspace(0, 1, num=11)
-file_prefix = "_Fe4S4_HS"
-integrals_file = "fe4s4_high_spin"
-cache_file = "Fe4S4HSSamples.npz"
+file_prefix = "_Fe4S4_hardware"
+# integrals_file = "fe4s4_high_spin"
+# cache_file = "Fe4S4HSSamples.npz"
+integrals_file = "fe4s4"
+cache_file = "Fe4S4Samples.npz"
 
 # Open files!
 
@@ -56,17 +59,14 @@ base_occs = [list(range(nele[0])), list(range(nele[1]))]
 # E = recompute_hf_energy(H, mf_as, mcd=True)
 # print("Recomputed HF energy, mcd=T, %.12f " % E)
 
-S, info = optimal_shot_allocation(H, target_precision=None, target_samples=1e5)
-
-for k in info.keys():
-    print(k, info[k])
-
 # Count the number of circuites
 print("# circuites:", H["ng"] + 1)
 
 # ----- draw samples (from slater) and estimate
 S, info = optimal_shot_allocation(H, target_precision=None, target_samples=n_samples)
 
+for k in info.keys():
+    print(k, info[k])
 
 print("N orb:", norb)
 print("N elec:", nele)
@@ -304,12 +304,62 @@ def record_terms(
     )
 
 
+# Configure the term contribution logging
+COV_REFERENCE = None
+cov_file = open(f"cov{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rot",
+    "corr",
+    "dcorr",
+    sep=",",
+    file=cov_file,
+)
+
+def record_cov(
+    samples,
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+):
+    """
+    Record deviations from the ideal correlation matrix
+    """
+    for ridx, samp in enumerate(samples):
+        ref_cov = COV_REFERENCE[ridx]
+        if isinstance(samp, BitArray):
+            cov = np.cov(samp.to_bool_array().T)
+        else:
+            weights = (samp[1] * samp[2]).astype(np.int64)
+            if weights.sum() == 0:
+                cov = 0.0
+                continue
+            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            ridx,
+            np.abs(cov).sum(),
+            np.abs(cov - ref_cov).sum(),
+            sep=",",
+            file=cov_file,
+            flush=True
+        )
+
+
 def record(*args, **kwargs):
     if "k" in kwargs and isinstance(kwargs["k"], list):
         k =  kwargs["k"]
         kwargs["k"] = k[1] - k[0]
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
+    record_cov(*args, **kwargs)
 
 
 norb = H["norb"]
@@ -344,6 +394,12 @@ else:
 
     np.savez(cache_file, *[s.to_bool_array() for s in samples], S=S)
 
+# Calculate a reference covariance
+COV_REFERENCE = []
+for samp in samples:
+    # Generate the A and B matrix
+    bits = samp.to_bool_array()
+    COV_REFERENCE.append(np.cov(bits.T))
 
 # Create noise models
 noise_models = [
@@ -362,6 +418,50 @@ rec_methods = [
 ]
 
 
+############ HARDWARE CALCULATIONS ###############
+# Handle hardware job. For now, let's just do one.
+hardware_samples = int(4.0000000000000005e6) # Take ~20 min of time
+S_hardware, info_hardware = optimal_shot_allocation(
+    H,
+    target_precision=None,
+    target_samples=hardware_samples
+)
+backend_name = "ibm_boston"
+service = QiskitRuntimeService()
+backend = service.backend(backend_name)
+job_name = integrals_file + "_" + backend_name + f"_hardware_n{int(hardware_samples)}"
+hardware_samples = sample_hardware(
+    job_name,
+    norb,
+    nele,
+    or_list,
+    S_hardware,
+    backend=backend,
+)
+record(
+    hardware_samples,
+    sampler="hardware",
+    noise=job_name,
+    k=0.0,
+)
+post_samples = postselect(hardware_samples, H)
+record(
+    hardware_samples,
+    sampler="hardware",
+    noise=job_name,
+    correction="postselect",
+    k=0.0,
+)
+rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
+record(
+    hardware_samples,
+    sampler="hardware",
+    noise=job_name,
+    correction="recovery",
+    k=0.0,
+)
+
+############ SIMULATOR CALCULATIONS ###############
 sim_sample = samples
 
 for (noise, noise_fn), k in product(noise_models,  k_vals):

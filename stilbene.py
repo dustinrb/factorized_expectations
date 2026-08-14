@@ -9,6 +9,7 @@ import numpy.linalg as LA
 from pyscf import mcscf, scf
 from pyscf.tools import molden
 from qiskit.primitives import BitArray
+from qiskit_ibm_runtime import QiskitRuntimeService
 
 from circuits import (
     calculate_energy,
@@ -26,14 +27,14 @@ from recovery import recover_configurations_fulqrum as frc
 from sampling import (
     random_samples,
     random_valid_samples,
-    sample_slater,
+    sample_slater, sample_hardware,
 )
 
 k_vals = np.linspace(0, 1, num=11)
 tau_vals = [-4, -5, -6, -7, -8, -9, -10, -11, -12]
 n_samples = 1e6
 norb = 14
-file_prefix = "_stilbene_EF"
+file_prefix = "_stilbene_EF_HARDWARE"
 # file_prefix = "_stilbene_CAS"
 exact_E = []
 
@@ -230,6 +231,54 @@ def record_energy(
         print("  2-body:", body_2)
         print(flush=True)
 
+COV_REFERENCE = None
+
+# Configure the term contribution logging
+cov_file = open(f"cov{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rot",
+    "corr",
+    "dcorr",
+    sep=",",
+    file=cov_file,
+)
+
+def record_cov(
+    samples,
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+):
+    """
+    Record deviations from the ideal correlation matrix
+    """
+    for ridx, samp in enumerate(samples):
+        ref_cov = COV_REFERENCE[ridx]
+        if isinstance(samp, BitArray):
+            cov = np.cov(samp.to_bool_array().T)
+        else:
+            weights = (samp[1] * samp[2]).astype(np.int64)
+            if weights.sum() == 0:
+                cov = 0.0
+                continue
+            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            ridx,
+            np.abs(cov).sum(),
+            np.abs(cov - ref_cov).sum(),
+            sep=",",
+            file=cov_file,
+            flush=True
+        )
 
 def record(*args, **kwargs):
     if "k" in kwargs and isinstance(kwargs["k"], list):
@@ -237,6 +286,7 @@ def record(*args, **kwargs):
         kwargs["k"] = k[1] - k[0]
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
+    record_cov(*args, **kwargs)
 
 
 # Create recovery functions
@@ -410,6 +460,13 @@ for space, smult, angle in product(active_space, spin_mult, angles):
 
         np.savez(cache_file, *[s.to_bool_array() for s in true_samples], S=S, sample_time=sample_time.total_seconds())
 
+    # Calculate a reference covariance
+    COV_REFERENCE = []
+    for samp in true_samples:
+        # Generate the A and B matrix
+        bits = samp.to_bool_array()
+        COV_REFERENCE.append(np.cov(bits.T))
+
     # Record the HF energy
     print(
         sampler_name + "_HF",
@@ -425,6 +482,42 @@ for space, smult, angle in product(active_space, spin_mult, angles):
         file=samples_file,
         flush=True,
     )
+
+    # Handle hardware job. For now, let's just do one.
+    if sampler_name == "sing_090_1414":
+        service = QiskitRuntimeService()
+        backend = service.backend("ibm_boston")
+        job_name = sampler_name + f"_hardware_n{int(n_samples)}"
+        hardware_samples = sample_hardware(
+            job_name,
+            norb,
+            nele,
+            or_list,
+            S,
+            backend=backend,
+        )
+        record(
+            hardware_samples,
+            sampler=sampler_name,
+            noise=job_name,
+            k=0.0,
+        )
+        post_samples = postselect(hardware_samples, H)
+        record(
+            hardware_samples,
+            sampler=sampler_name,
+            noise=job_name,
+            correction="postselect",
+            k=0.0,
+        )
+        rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
+        record(
+            hardware_samples,
+            sampler=sampler_name,
+            noise=job_name,
+            correction="recovery",
+            k=0.0,
+        )
 
     for noise, noise_fn in noise_models:
         for k in k_vals:
