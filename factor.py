@@ -40,7 +40,7 @@ n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_SIMULATOR"
+file_prefix = "_SIMULATOR_COV"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -361,7 +361,6 @@ def record_terms(
         file=terms_file,
     )
 
-
 # Configure the term contribution logging
 actual_counts_file = open(f"counts{file_prefix}.csv", "w")
 print(
@@ -440,6 +439,54 @@ def _shannon_entropy(shots):
     _, counts = np.unique(samples, axis=0, return_counts=True)
     return quantum_info.shannon_entropy(counts / counts.sum())
 
+COV_REFERENCE = None
+
+# Configure the term contribution logging
+cov_file = open(f"cov{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "rot",
+    "corr",
+    "dcorr",
+    sep=",",
+    file=cov_file,
+)
+
+def record_cov(
+    samples,
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+):
+    """
+    Record deviations from the ideal correlation matrix
+    """
+    for ridx, samp in enumerate(samples):
+        ref_cov = COV_REFERENCE[ridx]
+        if isinstance(samp, BitArray):
+            cov = np.cov(samp.to_bool_array().T)
+        else:
+            weights = (samp[1] * samp[2]).astype(np.int64)
+            if weights.sum() == 0:
+                cov = 0.0
+                continue
+            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+        print(
+            sampler,
+            noise,
+            correction,
+            k,
+            ridx,
+            np.abs(cov).sum(),
+            np.abs(cov - ref_cov).sum(),
+            sep=",",
+            file=cov_file,
+            flush=True
+        )
 
 def record_actual_counts(
     samples: list[BitArray] | list[tuple],
@@ -477,6 +524,7 @@ def record(*args, **kwargs):
     record_energy(*args, **kwargs)
     record_occs(*args, **kwargs)
     record_actual_counts(*args, **kwargs)
+    record_cov(*args, **kwargs)
 
 
 def ef_recovery(samples, H, thresh):
@@ -546,6 +594,21 @@ rec_methods = [
 ]
 
 # =====================================================================
+# Do a reference noise-free calcualtion with many samples
+# =====================================================================
+S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e7)
+sim_sample = sample_simulator(norb, nele, or_list, S_ref)
+
+# Calculate a reference covariance
+COV_REFERENCE = []
+for samp in sim_sample:
+    # Generate the A and B matrix
+    bits = samp.to_bool_array()
+    COV_REFERENCE.append(np.cov(bits.T))
+
+record(sim_sample, sampler="sampler_high")
+
+# =====================================================================
 # Configure IBM services
 # =====================================================================
 service = QiskitRuntimeService()
@@ -586,13 +649,6 @@ for jn in job_names:
 # Do an aggregate one-shot
 for rec_name, rec_fn in rec_methods:
     record(rec_fn(agg_sample), sampler="hardware_fez_agg", correction=rec_name)
-
-# =====================================================================
-# Do a reference noise-free calcualtion with many samples
-# =====================================================================
-S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e7)
-sim_sample = sample_simulator(norb, nele, or_list, S_ref)
-record(sim_sample, sampler="sampler_high")
 
 # =====================================================================
 # Use a weighted noise fraction
