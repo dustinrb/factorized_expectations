@@ -1,5 +1,7 @@
+from pathlib import Path
 from collections import defaultdict
 from itertools import product
+from datetime import datetime
 
 import ffsim
 import numpy as np
@@ -14,17 +16,25 @@ from circuits import (
     extract_hamiltonian,
     optimal_shot_allocation,
 )
+from noise_models import (
+    apply_depolarizing_noise,
+    apply_readout_noise,
+    apply_vaild_noise,
+)
+from recovery import extraferm_postselect, postselect, recovery, extraferm_probs, extraferm_prob_replace
 from recovery import recover_configurations_fulqrum as frc
-from recovery import recovery
 from sampling import (
     random_samples,
     random_valid_samples,
     sample_slater,
 )
 
-n_samples = 1e5
+k_vals = np.linspace(0, 1, num=11)
+tau_vals = [-4, -5, -6, -7, -8, -9, -10, -11, -12]
+n_samples = 1e6
 norb = 14
-file_prefix = "_stilbene"
+file_prefix = "_stilbene_EF"
+# file_prefix = "_stilbene_CAS"
 exact_E = []
 
 # ----- read FCIDUMP and perform RHF calculation
@@ -257,18 +267,28 @@ angles = [
 ]
 spin_mult = ["sing", "trip"]
 active_space = ["1010", "1414"]
+angles = ["090", "180"]
+
+# Just enough data for the paper lol
+spin_mult = ["sing"]
+active_space = ["1414"]
+angles = ["090"]
+
+# spin_mult = ["sing"]
+# active_space = ["1010"]
+# angles = ["090"]
+# trajectory_count = 50
 
 # for (smult, angle) in product(["sing"], angles[9:]):
 # for smult, angle in product(["trip"], ["180"]):
-for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
-
+for space, smult, angle in product(active_space, spin_mult, angles):
     print("==============", space, smult, angle, "==============")
 
     # Harcode the orbital selections
     if space == "1414":
-        active_orbs = range(41,55)
-    else: # 1010
-        active_orbs = range(43,53)
+        active_orbs = range(41, 55)
+    else:  # 1010
+        active_orbs = range(43, 53)
 
     # Paper used the same orbitals
     filename = f"stil_{angle}_14_{smult}.molden"
@@ -278,7 +298,7 @@ for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
     # Load the molden file
     (mol, mo_energy, mo_coeff, mo_occ, irrep, spins) = molden.load(path)
     if smult == "trip":
-        mol.spin = 2 # alpha - beta
+        mol.spin = 2  # alpha - beta
 
     # rewrite the mo-occs to not be multi reference
     mo_occ = np.zeros(mo_coeff.shape[0])
@@ -296,8 +316,35 @@ for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
     mf.mo_occ = mo_occ
     mf.mo_coeff = mo_coeff.copy()
 
+    mc = mcscf.CASCI(mf, len(active_orbs), len(active_orbs))
+    mc.mo_coeff = mo_coeff.copy()
+    mc.kernel(mo_coeff=mo_coeff)
+
+    print(
+        sampler_name + "_CAS",
+        None,
+        None,
+        0.0,
+        0.0,
+        mc.e_tot,
+        0.0,
+        0.0,
+        0.0,
+        sep=",",
+        file=samples_file,
+        flush=True,
+    )
     H = extract_hamiltonian(mf, active_space=active_orbs)
     H = cholesky_decomposition(H, 1000, 1e-5)
+
+    # L = H['h2e']
+    # A = H['h0e']
+    # T = H['h1e'] + 0.5*np.einsum('pqg,qrg->pr',L,L)
+    # V = np.einsum('prg,qsg->prqs',L,L)
+    # from pyscf import fci
+    # e, fcivec = fci.direct_spin1.kernel(T, V, H['norb'], H['nele'], verbose=5)
+    # print(e+A)
+    # breakpoint()
 
     norb = H["norb"]
     nele = H["nele"]
@@ -305,6 +352,8 @@ for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
     or_list = [H["U0"]] + H["Ug"]
     or_list = [LA.inv(R) for R in or_list]
     base_occs = [list(range(nele[0])), list(range(nele[1]))]
+    H["or_list"] = or_list
+    H["base_occs"] = base_occs
 
     print(f"Angle: {angle}")
     print("N orb:", norb)
@@ -335,22 +384,121 @@ for space, smult, angle in product(active_space, spin_mult, ["180", "090"]):
             file=occ_file,
         )
 
+    # Create noise models
+    noise_models = [
+        (None, lambda s, k: s),
+        ("readout", lambda s, k: apply_readout_noise(s, k)),
+        ("depolarizing", lambda s, k: apply_depolarizing_noise(s, k)),
+        ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
+    ]
+
     # In this case, the true samples are our
-    true_samples = sample_slater(norb, nele, or_list, S)
-    record(true_samples, sampler=sampler_name, noise=None, k=0.0)
-    record(true_samples, sampler=sampler_name, noise="valid", k=0.0)
-    record(true_samples, sampler=sampler_name, noise="random", correction="recovery", k=0.0)
+    cache_file = Path(sampler_name + f"_n{int(n_samples)}.npz")
+    if cache_file.exists():
+        print("Using cached bitstrings in", cache_file)
+        bs_data = np.load(cache_file)
 
-    samples = random_valid_samples(norb, nele, S)
-    record(samples, sampler=sampler_name, noise="valid", k=1.0)
+        true_samples = []
+        for i in range(len(S)):
+            true_samples.append(BitArray.from_bool_array(bs_data[f"arr_{i}"]))
+    else:
+        print("Sampling new bitstrings and storing them in", cache_file.name)
+        s = datetime.now()
+        true_samples = sample_slater(norb, nele, or_list, S)
+        sample_time = datetime.now() - s
+        print("Sampling time:", sample_time)
 
-    rec_samples = recovery(random_samples(norb, S), H, recovery_fn=frc)
-    record(
-        rec_samples,
-        sampler=sampler_name,
-        correction="recovery",
-        noise="random",
-        k=1.0,
+        np.savez(cache_file, *[s.to_bool_array() for s in true_samples], S=S, sample_time=sample_time.total_seconds())
+
+    # Record the HF energy
+    print(
+        sampler_name + "_HF",
+        None,
+        None,
+        0.0,
+        0.0,
+        energy,
+        0.0,
+        0.0,
+        0.0,
+        sep=",",
+        file=samples_file,
+        flush=True,
     )
 
-print("Exact E:", [float(e) for e in exact_E])
+    for noise, noise_fn in noise_models:
+        for k in k_vals:
+            noisy_samples = noise_fn(true_samples, k)
+            record(
+                noisy_samples,
+                sampler=sampler_name,
+                noise=noise,
+                k=k,
+            )
+
+            if noise is None:
+                continue
+
+            # Postselection
+            post_samples = postselect(noisy_samples, H)
+            record(
+                post_samples,
+                sampler=sampler_name,
+                noise=noise,
+                correction="postselect",
+                k=k,
+            )
+            del post_samples
+
+            # Recovery
+            rec_samples = recovery(noisy_samples, H, recovery_fn=frc)
+            record(
+                rec_samples,
+                sampler=sampler_name,
+                correction="recovery",
+                noise=noise,
+                k=k,
+            )
+
+            # ExtraFerm
+            # num_trajectories = [None, 50, 100, 200, 1000]
+            num_trajectories = [None]
+            for n_traj in num_trajectories:
+                # Skip the 14,14 orbitals. Too costly!
+                if norb !=14 and n_traj is not None:
+                    continue
+
+                s = datetime.now()
+                if n_traj is None:
+                    extra_stem = "extraferm"
+                else:
+                    extra_stem = f"extraferm_tr{n_traj}"
+                probs = extraferm_probs(
+                    rec_samples,
+                    H,
+                    # Should add an exact version
+                    trajectory_count=n_traj,
+                )
+                print(extra_stem)
+                print("ExtraFerm time:", datetime.now() - s)
+                print("ExtraFerm unique:", len(probs))
+                print("ExtraFerm samples:", n_traj)
+
+                for t in tau_vals:
+                    ef_samples = extraferm_postselect(rec_samples, H, thresh=t, probs=probs)
+                    record(
+                        ef_samples,
+                        sampler=sampler_name,
+                        correction=f"{extra_stem}_{t}",
+                        noise=noise,
+                        k=k,
+                    )
+
+                ef_samples = extraferm_prob_replace(rec_samples, H, probs=probs)
+                record(
+                    ef_samples,
+                    sampler=sampler_name,
+                    correction=f"{extra_stem}_replace",
+                    noise=noise,
+                    k=k,
+                )
