@@ -19,7 +19,7 @@ FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
 )
 
-n_samples = 1e6
+n_samples = 1e5
 k_vals = np.linspace(0, 1, num=11)
 postselect = [True, False]
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]

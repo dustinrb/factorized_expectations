@@ -2,7 +2,6 @@ import logging
 
 import ffsim
 import numpy as np
-import pyscf
 from ffsim.states.bitstring import BitstringType
 from pyscf import ao2mo
 from qiskit.circuit import QuantumCircuit, QuantumRegister
@@ -126,6 +125,8 @@ def optimal_shot_allocation(H, target_precision=None, target_samples=None):
     w = np.zeros(H["ng"] + 1)
     w[0] = 2.0 * one_norm(H["eta"])
     w[1:] = [2.0 * one_norm(H["xi"][g]) ** 2 for g in range(H["ng"])]
+    # print("++++++++++++++++++++++++++++++++++ ONE NORM")
+    # print(w.tolist())
     wtot = sum(w)
     if target_precision is not None:
         Stot = wtot**2 / target_precision**2

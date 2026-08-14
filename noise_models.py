@@ -142,7 +142,8 @@ def apply_vaild_noise(
         # Generate random noise
         samples_a = _valid_random(nrandom, norb, nele[0])
         samples_b = _valid_random(nrandom, norb, nele[1])
-        noisy_bits = np.concatenate([samples_a, samples_b], axis=1)
+        # Flip order as is done in the rest of qiskit
+        noisy_bits = np.concatenate([samples_b, samples_a], axis=1)
 
         # Overwrite a selection of rows!
         bits = sample.to_bool_array()

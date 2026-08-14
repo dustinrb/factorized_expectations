@@ -256,7 +256,7 @@ def sample_simulator(
         # for rot, n_shots in zip(qc_list, S):
         #     jobs.append(sampler.run([rot], shots=max(int(n_shots) + 1, 1000)))
         pubs = [
-            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence 
+            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence
             for c, s in zip(qc_list, S)
         ]
         job = sampler.run(pubs)
@@ -274,7 +274,7 @@ def sample_simulator(
         pm = generate_preset_pass_manager(backend=backend)
         qc_list = pm.run(qc_list)
         pubs = [
-            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence 
+            (c, None, max(int(s) + 1, 1000)) # Ah! Figured out why I'm getting better convergence
             for c, s in zip(qc_list, S)
         ]
 
@@ -287,7 +287,7 @@ def sample_simulator(
         #     for rot, n_shots in zip(qc_list, S):
         #         # alpha
         #         jobs.append()
-                
+
         print(f"Run again but set backend to \"{session_id}\" after jobs have finished")
         raise Exception("Jobs have been submitted! Just wait for them to finish")
     else:
