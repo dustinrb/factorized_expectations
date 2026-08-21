@@ -35,11 +35,6 @@ mf_as = tools.fcidump.to_scf(integrals_file)
 mf_as = scf.newton(mf_as)
 mf_as.kernel()
 
-# ----- Run a CISD calculation for reference
-# cc = fci.FCI(mf_as)
-# print('E(FCI) = %.12f' % cc.kernel()[0])
-## E(FCI) = -108.839016327723
-
 # ----- DF of the Hamiltonian
 
 H = extract_hamiltonian(mf_as)
@@ -281,7 +276,7 @@ print(
 
 
 def record_terms(
-    terms: npt.NDArray[float],
+    terms: npt.NDArray[np.float64],
     nsamples: int,
     sampler: str,
     k: float = 0.0,
@@ -313,6 +308,7 @@ print(
     "correction",
     "k",
     "rot",
+    "nsamples",
     "corr",
     "dcorr",
     sep=",",
@@ -333,24 +329,50 @@ def record_cov(
         ref_cov = COV_REFERENCE[ridx]
         if isinstance(samp, BitArray):
             cov = np.cov(samp.to_bool_array().T)
+            n_samples = samp.num_shots
         else:
-            weights = (samp[1] * samp[2]).astype(np.int64)
-            if weights.sum() == 0:
-                cov = 0.0
-                continue
-            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+            weights = np.rint(samp[1] * samp[2])
+            n_samples = weights.sum()
+            if n_samples > 1:
+                cov = np.cov(samp[0].T, fweights=weights)
+
+
+        if n_samples <= 1:
+            print(
+                sampler,
+                noise,
+                correction,
+                k,
+                ridx,
+                n_samples,
+                np.nan,
+                np.nan,
+                sep=",",
+                file=cov_file,
+                flush=True
+            )
+            continue
+
         print(
             sampler,
             noise,
             correction,
             k,
             ridx,
+            n_samples,
             np.abs(cov).sum(),
             np.abs(cov - ref_cov).sum(),
             sep=",",
             file=cov_file,
             flush=True
         )
+        if ridx == 0:
+            print(
+                "COV_DIFFERENCE",
+                np.abs(cov - ref_cov).sum(),
+                flush=True
+            )
+            print("NSAMPLES:", n_samples, flush=True)
 
 
 def record(*args, **kwargs):
@@ -401,22 +423,25 @@ for samp in samples:
     bits = samp.to_bool_array()
     COV_REFERENCE.append(np.cov(bits.T))
 
+print("-"*20)
+record(samples, "simulated_ref")
+print("-"*20)
+
 # Create noise models
 noise_models = [
-    (None, lambda s, k: s),
     ("readout", lambda s, k: apply_readout_noise(s, k)),
+    (None, lambda s, k: s),
     ("depolarizing", lambda s, k: apply_depolarizing_noise(s, k)),
     ("valid", lambda s, k: apply_vaild_noise(s, k, norb, nele)),
 ]
 
 # Create recovery functions
 rec_methods = [
+    ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
     (None, lambda s: s),  # Noop
     ("postselect", lambda s: postselect(s, H)),
-    ("recovery", lambda s: recovery(s, H, recovery_fn=frc)),
     # ("irecovery", lambda s: recovery(s, H, recovery_fn=rci)),
 ]
-
 
 ############ HARDWARE CALCULATIONS ###############
 # Handle hardware job. For now, let's just do one.
@@ -446,7 +471,7 @@ record(
 )
 post_samples = postselect(hardware_samples, H)
 record(
-    hardware_samples,
+    post_samples,
     sampler="hardware",
     noise=job_name,
     correction="postselect",
@@ -454,7 +479,7 @@ record(
 )
 rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
 record(
-    hardware_samples,
+    rec_samples,
     sampler="hardware",
     noise=job_name,
     correction="recovery",

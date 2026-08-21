@@ -299,8 +299,8 @@ def calculate_energy_ref(H, norb, samples: list[list[str]]):
 
 
 def _energy_BitArray(vec, sample, *, square=False):
-    if sample.num_shots < 1:
-        return 0.0, 0.0
+    if sample.num_shots <= 1:
+        return np.nan, np.nan
     bits = sample.to_bool_array()
     bits = np.flip(bits, axis=1)  # Convert from hardware ordering
     bits = bits.astype(float)
@@ -317,8 +317,8 @@ def _energy_BitArray(vec, sample, *, square=False):
 
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
-    if counts < 1:
-        return 0.0, 0.0
+    if counts <= 1:
+        return np.nan, np.nan
     bits = np.flip(bits, axis=1)  # Convert from hardware ordering
     bits = bits.astype(float)
 

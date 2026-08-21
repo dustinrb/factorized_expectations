@@ -31,6 +31,7 @@ from noise_models import (
 from recovery import extraferm_postselect, postselect, recovery
 from recovery import recover_configurations_fulqrum as frc
 from sampling import sample_hardware, sample_simulator
+from recovery_stats import guessing_game
 
 FCIDUMP_PATH = (
     "/Users/dustinrb/Documents/Research/projects/Dustin_H_measurement/fcidump/"
@@ -40,7 +41,7 @@ n_samples = 1e6
 k_vals = np.linspace(0, 1, num=11)
 samplers = ["hardware", "random_flips", "simulator", "valid_noise"]
 samplers = ["random_flips", "simulator", "valid_noise"]
-file_prefix = "_SIMULATOR_COV"
+file_prefix = "_guessing_game"
 integrals_file = "water_STO-3G.FCIDUMP"
 
 # Open files!
@@ -439,9 +440,8 @@ def _shannon_entropy(shots):
     _, counts = np.unique(samples, axis=0, return_counts=True)
     return quantum_info.shannon_entropy(counts / counts.sum())
 
-COV_REFERENCE = None
-
 # Configure the term contribution logging
+COV_REFERENCE = None
 cov_file = open(f"cov{file_prefix}.csv", "w")
 print(
     "sampler",
@@ -449,11 +449,15 @@ print(
     "correction",
     "k",
     "rot",
+    "nsamples",
     "corr",
     "dcorr",
     sep=",",
     file=cov_file,
 )
+
+def get_freqs() -> dict[str, float]:
+
 
 def record_cov(
     samples,
@@ -469,24 +473,49 @@ def record_cov(
         ref_cov = COV_REFERENCE[ridx]
         if isinstance(samp, BitArray):
             cov = np.cov(samp.to_bool_array().T)
+            n_samples = samp.num_shots
         else:
-            weights = (samp[1] * samp[2]).astype(np.int64)
-            if weights.sum() == 0:
-                cov = 0.0
-                continue
-            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+            weights = np.rint(samp[1] * samp[2])
+            n_samples = weights.sum()
+            if n_samples > 1:
+                cov = np.cov(samp[0].T, fweights=weights)
+
+
+        if n_samples <= 1:
+            print(
+                sampler,
+                noise,
+                correction,
+                k,
+                ridx,
+                n_samples,
+                np.nan,
+                np.nan,
+                sep=",",
+                file=cov_file,
+                flush=True
+            )
+            continue
+
         print(
             sampler,
             noise,
             correction,
             k,
             ridx,
+            n_samples,
             np.abs(cov).sum(),
             np.abs(cov - ref_cov).sum(),
             sep=",",
             file=cov_file,
             flush=True
         )
+        if ridx == 0:
+            print(
+                "COV_DIFFERENCE",
+                np.abs(cov - ref_cov).sum(),
+                flush=True
+            )
 
 def record_actual_counts(
     samples: list[BitArray] | list[tuple],
@@ -597,15 +626,25 @@ rec_methods = [
 # Do a reference noise-free calcualtion with many samples
 # =====================================================================
 S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e7)
+S_ref, _ = optimal_shot_allocation(H, target_precision=None, target_samples=1e4)
 sim_sample = sample_simulator(norb, nele, or_list, S_ref)
 
 # Calculate a reference covariance
 COV_REFERENCE = []
+FREQ_REFERENCE = []
 for samp in sim_sample:
     # Generate the A and B matrix
     bits = samp.to_bool_array()
     COV_REFERENCE.append(np.cov(bits.T))
+    _freq = samp.get_counts()
+    for k in _freq.keys():
+        _freq[k] = _freq[k] / samp.num_shots
+    FREQ_REFERENCE.append(_freq)
 
+breakpoint()
+exit()
+print(guessing_game(sim_sample, H))
+exit()
 record(sim_sample, sampler="sampler_high")
 
 # =====================================================================

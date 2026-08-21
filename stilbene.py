@@ -1,3 +1,4 @@
+from recovery_stats import guessing_game
 from pathlib import Path
 from collections import defaultdict
 from itertools import product
@@ -34,7 +35,7 @@ k_vals = np.linspace(0, 1, num=11)
 tau_vals = [-4, -5, -6, -7, -8, -9, -10, -11, -12]
 n_samples = 1e6
 norb = 14
-file_prefix = "_stilbene_EF_HARDWARE"
+file_prefix = "_stilbene_guessing_game"
 # file_prefix = "_stilbene_CAS"
 exact_E = []
 
@@ -205,6 +206,8 @@ def record_energy(
     else:
         nsamples = np.sum([s[2] for s in samples])
 
+    record_terms(terms, nsamples, sampler, k, noise, correction)
+
     print(
         sampler,
         noise,
@@ -231,9 +234,47 @@ def record_energy(
         print("  2-body:", body_2)
         print(flush=True)
 
-COV_REFERENCE = None
+# Configure the term contribution logging
+terms_file = open(f"terms{file_prefix}.csv", "w")
+print(
+    "sampler",
+    "noise",
+    "correction",
+    "k",
+    "actual_samples",
+    *[f"t{i + 1}" for i in range(61)],
+    *[f"t{i + 1}_std" for i in range(61)],
+    sep=",",
+    file=terms_file,
+)
+
+import numpy.typing as npt
+
+def record_terms(
+    terms: npt.NDArray[np.float64],
+    nsamples: int,
+    sampler: str,
+    k: float = 0.0,
+    noise: str | None = None,
+    correction: str | None = None,
+):
+    """
+    Given a set of samples, calculate the energy and record to the CSV file
+    """
+    print(
+        sampler,
+        noise,
+        correction,
+        k,
+        nsamples,
+        *terms[:, 0],
+        *terms[:, 1],
+        sep=",",
+        file=terms_file,
+    )
 
 # Configure the term contribution logging
+COV_REFERENCE = None
 cov_file = open(f"cov{file_prefix}.csv", "w")
 print(
     "sampler",
@@ -241,6 +282,7 @@ print(
     "correction",
     "k",
     "rot",
+    "nsamples",
     "corr",
     "dcorr",
     sep=",",
@@ -261,24 +303,50 @@ def record_cov(
         ref_cov = COV_REFERENCE[ridx]
         if isinstance(samp, BitArray):
             cov = np.cov(samp.to_bool_array().T)
+            n_samples = samp.num_shots
         else:
-            weights = (samp[1] * samp[2]).astype(np.int64)
-            if weights.sum() == 0:
-                cov = 0.0
-                continue
-            cov = np.cov(samp[0].T, fweights=(samp[1] * samp[2]).astype(np.int64))
+            weights = np.rint(samp[1] * samp[2])
+            n_samples = weights.sum()
+            if n_samples > 1:
+                cov = np.cov(samp[0].T, fweights=weights)
+
+
+        if n_samples <= 1:
+            print(
+                sampler,
+                noise,
+                correction,
+                k,
+                ridx,
+                n_samples,
+                np.nan,
+                np.nan,
+                sep=",",
+                file=cov_file,
+                flush=True
+            )
+            continue
+
         print(
             sampler,
             noise,
             correction,
             k,
             ridx,
+            n_samples,
             np.abs(cov).sum(),
             np.abs(cov - ref_cov).sum(),
             sep=",",
             file=cov_file,
             flush=True
         )
+        if ridx == 0:
+            print(
+                "COV_DIFFERENCE",
+                np.abs(cov - ref_cov).sum(),
+                flush=True
+            )
+            print("NSAMPLES:", n_samples, flush=True)
 
 def record(*args, **kwargs):
     if "k" in kwargs and isinstance(kwargs["k"], list):
@@ -394,7 +462,6 @@ for space, smult, angle in product(active_space, spin_mult, angles):
     # from pyscf import fci
     # e, fcivec = fci.direct_spin1.kernel(T, V, H['norb'], H['nele'], verbose=5)
     # print(e+A)
-    # breakpoint()
 
     norb = H["norb"]
     nele = H["nele"]
@@ -413,6 +480,8 @@ for space, smult, angle in product(active_space, spin_mult, angles):
     S, info = optimal_shot_allocation(
         H, target_precision=None, target_samples=n_samples
     )
+
+    print(len(S))
 
     for i, R in enumerate(or_list):
         rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
@@ -466,6 +535,9 @@ for space, smult, angle in product(active_space, spin_mult, angles):
         # Generate the A and B matrix
         bits = samp.to_bool_array()
         COV_REFERENCE.append(np.cov(bits.T))
+    print(guessing_game(true_samples, H))
+    exit()
+
 
     # Record the HF energy
     print(
@@ -504,7 +576,7 @@ for space, smult, angle in product(active_space, spin_mult, angles):
         )
         post_samples = postselect(hardware_samples, H)
         record(
-            hardware_samples,
+            post_samples,
             sampler=sampler_name,
             noise=job_name,
             correction="postselect",
@@ -512,7 +584,7 @@ for space, smult, angle in product(active_space, spin_mult, angles):
         )
         rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
         record(
-            hardware_samples,
+            rec_samples,
             sampler=sampler_name,
             noise=job_name,
             correction="recovery",
