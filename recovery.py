@@ -125,14 +125,13 @@ def recover_configurations_fulqrum(
     )
 
     if isinstance(rec_bits[0], str):
-        bit_array = np.zeros((len(rec_bits), len(rec_bits[0])))
+        bit_array = np.zeros((len(rec_bits), len(rec_bits[0])), dtype=np.bool)
         for k, bs in enumerate(rec_bits):
-            bit_array[k, :] = [int(j) for j in bs]
-
+            bit_array[k, :] = [j == "1" for j in bs]
         rec_bits = bit_array
 
     # Let's make sure that we are in the right
-    return rec_bits.astype(int), rec_probs
+    return rec_bits, rec_probs
 
 
 def bool_to_str(ba):
@@ -253,7 +252,6 @@ def extraferm_probs(
         cache_data = np.load(cache_file)
         if "traj_count" in cache_data:
             if cache_data["traj_count"].item() == options.get("trajectory_count", -1):
-                breakpoint()
                 return [cache_data[f"probs_{i}"] for i in range(len(samples))]
         write_cache = True
     else:

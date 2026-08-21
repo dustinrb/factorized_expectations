@@ -59,6 +59,12 @@ water_df = vcat(
 	DataFrame(CSV.File("noisey_samples_DAILY.csv"))
 )
 
+# ╔═╡ e11e6a16-95d3-4bc1-abaa-9e4eff7170c4
+# Unpack the terms file. Why doesn't this include count data?
+begin
+	# Start by reading the file and converting to rows
+end
+
 # ╔═╡ 8261aee3-5488-4643-b0d8-2685a58ba466
 hw = subset(
 	water_df,
@@ -89,24 +95,157 @@ CZ_COUNTS = [64, 72, 56, 64, 68, 68, 80, 64, 80, 76, 60, 80, 52, 60, 64, 80, 56,
 # ╔═╡ 38be924a-dd22-458b-bb44-53941ab8012d
 ONE_NORM = [156.07339000241294, 45.030477825685495, 27.68789053055435, 5.225056120021638, 1.4437170347388788, 1.5292812427210571, 4.5172848555122185, 1.1385696012614874, 1.9759298737971671, 2.158382631822242, 0.3870487089475127, 1.065417525220322, 0.3862017947785898, 0.5457064873644418, 0.15427797166285143, 0.2643832875692539, 0.2560427107043561, 0.10895835029824376, 0.1579609156108839, 0.04945705161052409, 0.1136350298734907, 0.03888193995783801, 0.04021026470804659, 0.026440754243160343, 0.007942718203043741, 0.001123944462500836, 0.0001235003123062784]
 
+# ╔═╡ fbe81a47-b4a6-4300-b2ba-c11b31a16d2c
+# Guessing game results (1 -> 0, 0 -> 1, sum(avg_occs^2))
+guessing_game_water = [[0.72655602 0.47920777 8.12155073]
+        [0.72417571 0.34317732 8.01089632]
+        [0.67617369 0.4027127  7.93591119]
+        [0.7223144  0.3515165  7.99397614]
+        [0.6916147  0.3551425  7.91637821]
+        [0.8190251  0.62488575 8.78143829]
+        [0.8243866  0.6420325  8.70454196]
+        [0.6793237  0.46789425 7.99164926]
+        [0.6612682  0.3925375  7.89746185]
+        [0.710482   0.339985   7.94912415]
+        [0.9111537  0.8815055  9.44814366]
+        [0.594788   0.29130675 7.64662309]
+        [0.8216176  0.73023475 8.87493927]
+        [0.9109485  0.86626825 9.39313156]
+        [0.9767239  0.97038025 9.85024718]
+        [0.6361973  0.30925925 7.72569848]
+        [0.8377961  0.6241325  8.81632316]
+        [0.9480513  0.9306255  9.67223898]
+        [0.8107061  0.76083175 8.94603039]
+        [0.8924534  0.63498875 9.        ]
+        [0.6087276  0.46398625 7.82099506]
+        [0.892543   0.625221   9.        ]
+        [0.7318717  0.37409075 8.06278694]
+        [0.788042   0.50455375 8.33874648]
+        [0.8929105  0.629728   9.        ]
+        [0.8946116  0.63381675 9.        ]
+        [0.8676153  0.60696275 8.85738538]]
+
 # ╔═╡ 3ae25c95-e189-403e-8ebf-0c5bc5dd1cff
 begin
 	FeS_df = vcat(
-		DataFrame(CSV.File("noisey_samples_Fe4S4.csv")),
+		DataFrame(CSV.File("noisey_samples_Fe4S4_hardware.csv")),
 	)
-	if isfile("noisey_samples_Fe4S4_fixed.csv")
-		subset!(
-			FeS_df,
-			:correction => n -> n .!= "recovery"
-		)
-		FeS_df = FeS_df[.!((FeS_df.correction .== "None") .& (FeS_df.noise .== "readout")), :]
-		FeS_df = vcat(
-			FeS_df,
-			DataFrame(CSV.File("noisey_samples_Fe4S4_fixed.csv")),
-		)
-	end
+	# if isfile("noisey_samples_Fe4S4_fixed.csv")
+	# 	subset!(
+	# 		FeS_df,
+	# 		:correction => n -> n .!= "recovery"
+	# 	)
+	# 	FeS_df = FeS_df[.!((FeS_df.correction .== "None") .& (FeS_df.noise .== "readout")), :]
+	# 	FeS_df = vcat(
+	# 		FeS_df,
+	# 		DataFrame(CSV.File("noisey_samples_Fe4S4_fixed.csv")),
+	# 	)
+	# end
 	FeS_df
 end
+
+# ╔═╡ 61ef5ff5-d78e-46e5-811e-c7452928d90a
+begin
+	function extract_terms(terms_file)
+		FeS_terms = DataFrame(CSV.File(terms_file))
+		ts = [parse(Int64, n[2:end]) for n in names(FeS_terms) if occursin(r"t\d+$", n)]
+		sort!(ts)
+		nrow(FeS_terms)
+		_nterms = length(ts)
+		_nrows = _nterms * nrow(FeS_terms)
+		
+		
+		sampler = fill("", _nrows)
+		noise = fill("", _nrows)
+		correction = fill("", _nrows)
+		rots = zeros(Int64, _nrows)
+		k_vals = zeros(_nrows)
+		t_vals = zeros(_nrows)
+		t_std = zeros(_nrows)
+		
+	
+		for (i, row) in enumerate(eachrow(FeS_terms))
+			for t in ts
+				idx = _nterms * (i - 1) + t
+				sampler[idx] = row.sampler
+				noise[idx] = row.noise
+				correction[idx] = row.correction
+				rots[idx] = t
+				k_vals[idx] = row.k
+				t_vals[idx] = row["t$t"]
+				t_std[idx] = row["t$(t)_std"]
+			end
+		end
+		df = DataFrame((sampler=sampler, noise=noise, correction=correction, k=k_vals, rot=rots, t=t_vals, t_std=t_std))
+		df.t[df.rot .> 1] .= df.t[df.rot .> 1] ./ 2
+		df
+	end
+	function offset_to_ref(df, filters...)
+		reference_df = subset(df, filters...)
+		select!(reference_df, :rot, :t => :t_ref, :t_std => :t_std_ref)
+
+		if maximum(df.rot) != nrow(reference_df)
+			error("Reference criteria returned multiple rows")
+		end
+		df = leftjoin(df, reference_df, on=[:rot])
+		df[!, :dt] .= df.t .- df.t_ref
+		# TODO Handle uncertainty correctly
+		df
+	end
+	FeS_terms = offset_to_ref(
+		extract_terms("terms_Fe4S4_hardware.csv"),
+		:sampler =>  s -> s .== "simulated_ref"
+	)
+	  stilbene_terms = offset_to_ref(
+		extract_terms("terms_stilbene_EF_HARDWARE.csv"),
+		:sampler =>  s -> s .== "sing_090_1414",
+		:noise => n -> n .== "None",
+		:correction => c -> c .== "None",
+		:k => k -> k .== 0.0
+	)
+	water_terms = offset_to_ref(
+		extract_terms("terms_SIMULATOR_COV.csv"),
+		:sampler =>  s -> s .== "sampler_high"
+	)
+end
+
+# ╔═╡ d492fef5-406f-41b0-8f7f-4893a81fdb32
+begin
+	_d = subset(
+		FeS_terms,
+		:sampler => s -> s .== "simulated",
+		:noise => n -> n .== "readout",
+		# :k => k -> isapprox.(k, Ref(.1)),
+		:correction => c -> c .== "recovery",
+		:rot => r -> r .== 4,
+	)
+	_d_fig = Figure()
+	_d_ax = Axis(_d_fig[1,1])
+	scatterlines!(_d_ax, _d.k, _d.dt)
+	errorbars!(_d_ax, _d.k, _d.dt, _d.t_std_ref)
+	_d_fig
+end
+
+# ╔═╡ 605319b6-8246-4ff2-9d11-7067dec39438
+FeS_terms
+
+# ╔═╡ 82bbab99-3fc2-4413-9c6f-41cc0daa0fc8
+begin
+	function plot_guessing_game()
+		fig = Figure(size = (4 * 72, 4 * 72))
+		ax = Axis(fig[1,1])
+		ax.ylabel = L"P_{success}"
+		ax.xlabel = L"\Sigma n_i^2"
+		scatter!(ax, guessing_game_water[:, 3], guessing_game_water[:, 1], label="1 → 0")
+		scatter!(ax, guessing_game_water[:, 3], guessing_game_water[:, 2], label="0 → 1", marker=:utriangle)
+		axislegend(ax, valign=:bottom, halign=:right, padding=[0,10,0,0])
+		fig
+	end
+	plot_guessing_game()
+end
+
+# ╔═╡ be3121d4-f4f9-4fbd-9929-85d4c6e0f802
+vcat([1,2], [1,2])
 
 # ╔═╡ 09378bc1-2f2c-4b1c-bd84-c4de3a3e583a
 begin
@@ -131,8 +270,8 @@ end
 begin
 	new_stilbene = vcat(
 		# DataFrame(CSV.File("noisey_samples_stilbene_EF_exact.csv")),
-		DataFrame(CSV.File("noisey_samples_stilbene_EF.csv")),
-		DataFrame(CSV.File("noisey_samples_stilbene_CAS.csv")),
+		DataFrame(CSV.File("noisey_samples_stilbene_EF_HARDWARE.csv")),
+		# DataFrame(CSV.File("noisey_samples_stilbene_CAS.csv")),
 	)
 	# subset!(new_stilbene, :correction => c -> c .!= "postselect")
 	# new_stilbene = vcat(
@@ -158,6 +297,180 @@ C_RECOVERY = WONG[4]
 C_EXTRA = WONG[5]
 end
 
+# ╔═╡ 9a698e64-a8af-4d03-895c-5ac75ebd8af0
+begin
+	function plot_terms(
+		F::GridPosition,
+		df_hardware;
+		limit=25,
+		title=nothing
+	)
+		ax = Axis(
+			F,
+			xlabel="rotation",
+			ylabel="ΔE"
+		)
+		if !isnothing(title)
+			ax.title = title
+		end
+
+		t = []
+		rot = []
+		grp = zeros(Int64, 0)
+		labels = []
+		colors = []
+
+		# Plot raw data
+		# df = subset(
+		# 	df_hardware,
+		# 	:correction => c -> c .== "None",
+		# 	:rot => r -> r .<= limit
+		# )
+		# t = vcat(t, df.dt)
+		# rot = vcat(rot, df.rot)
+		# grp = vcat(grp, ones(Int64, length(df.t)) .+ 0)
+		# push!(labels, "raw")
+		# colors = vcat(colors, fill(C_RANDOM, nrow(df)))
+
+		# Plot postselect data
+		df = subset(
+			df_hardware,
+			:correction => c -> c .== "postselect",
+			:rot => r -> r .<= limit
+		)
+		t = vcat(t, df.dt)
+		rot = vcat(rot, df.rot)
+		grp = vcat(grp, ones(Int64, length(df.t)) .+ 1)
+		push!(labels, "postselect")
+		colors = vcat(colors, fill(C_POSTSELECT, nrow(df)))
+
+		# Plot recovery data
+		df = subset(
+			df_hardware,
+			:correction => c -> c .== "recovery",
+			:rot => r -> r .<= limit
+		)
+		t = vcat(t, df.dt)
+		rot = vcat(rot, df.rot)
+		grp = vcat(grp, ones(Int64, length(df.t)) .+ 2)
+		push!(labels, "recovery")
+		colors = vcat(colors, fill(C_RECOVERY, nrow(df)))
+
+		barplot!(
+			ax,
+			rot .- 1,
+			t,
+			dodge=grp,
+			color=colors,
+			label=labels
+		)
+		# axislegend(ax, orientation=:horizontal, colgap=12)
+		ax
+	end
+	function plot_terms(
+		df_hardware;
+		limit=25,
+		title=nothing
+	)
+		fig = Figure()
+		F = fig[1,1]
+		ax = plot_terms(F, df_hardware; limit, title)
+		return fig
+	end
+end
+
+# ╔═╡ 873ffbb0-ebe7-44b1-a45f-4ed11c935f41
+plot_terms(
+	subset(
+		water_terms,
+		:sampler => s -> s .== "hardware_agg",
+		:noise => n -> n .== "None",
+	),
+	title="water"
+)
+
+# ╔═╡ 2b8b6d29-7d5c-488e-975d-d36001e2717c
+plot_terms(
+	subset(
+		stilbene_terms,
+		:noise => s -> s .== "sing_090_1414_hardware_n1000000",
+	),
+	title="stilbene"
+)
+
+# ╔═╡ 63c3629d-7d64-43ae-99c8-85e7eacb70d2
+plot_terms(
+	subset(
+		water_terms,
+		:sampler => s -> s .== "simulated",
+		:noise => n -> n .== "readout",
+		:k => k -> isapprox.(k, Ref(.1))
+	),
+	title="water"
+)
+
+# ╔═╡ d95bc6cb-a555-4572-9f10-8c67172c8b49
+plot_terms(
+	subset(
+		stilbene_terms,
+		:sampler => s -> s .== "sing_090_1414",
+		:noise => n -> n .== "readout",
+		:k => k -> isapprox.(k, Ref(.1))
+	),
+	title="stilbene"
+)
+
+# ╔═╡ dc6bdc8a-4414-485c-b3ca-9291c26381a3
+plot_terms(
+	subset(
+		FeS_terms,
+		:sampler => s -> s .== "simulated",
+		:noise => n -> n .== "readout",
+		:k => k -> isapprox.(k, Ref(.1))
+	),
+	title="[4Fe4S]"
+)
+
+# ╔═╡ 34d4b78d-6ab3-4f52-b45e-89f9e8d9928e
+begin
+	fig_errors = Figure(size=(3.5 * 72, 6 * 72))
+	tw_ax = plot_terms(
+		fig_errors[1,1],
+		subset(
+			water_terms,
+			:sampler => s -> s .== "hardware_agg",
+			:noise => n -> n .== "None",
+		),
+		title="a) water",
+		limit=10
+	)
+	tstil_ax = plot_terms(
+		fig_errors[2,1],
+		subset(
+			stilbene_terms,
+			:noise => s -> s .== "sing_090_1414_hardware_n1000000",
+		),
+		title="b) stilbene",
+		limit=10
+	)
+	tfes_ax = plot_terms(
+		fig_errors[3,1],
+		subset(
+			FeS_terms,
+			:sampler => s -> s .== "hardware",
+			:noise => n -> n .== "fe4s4_ibm_boston_hardware_n4000000",
+		),
+		title="c) [4Fe4S]",
+		limit=10
+	)
+	tfes_ax.xticks = tstil_ax.xticks = tw_ax.xticks = 0:10
+	tstil_ax.xticklabelsvisible = tw_ax.xticklabelsvisible = false
+	tstil_ax.xlabelvisible = tw_ax.xlabelvisible = false
+	rowgap!(fig_errors.layout, 6)
+	Legend(fig_errors[4,1], tfes_ax, tellheight=true, tellwidth=false, orientation=:horizontal, colgap=12, margin=[0,0,0,0], framevisible=false)
+	fig_errors
+end
+
 # ╔═╡ 58a9d943-81bf-4a3c-b62c-93f0522174d2
 begin
 	docc = DataFrame(CSV.File("avg_occs_SIMULATOR.csv"))
@@ -166,7 +479,7 @@ end
 
 # ╔═╡ 2ccff24e-c904-474e-bc95-3bbf13a5bd4f
 begin
-	docc_stilbene = DataFrame(CSV.File("avg_occs_stilbene_EF.csv"))
+	docc_stilbene = DataFrame(CSV.File("avg_occs_stilbene_EF_HARDWARE.csv"))
 	docc_stilbene[!, :occs] = [[r[Symbol(i)] for i in 1:28] for r in eachrow(docc_stilbene)];
 end
 
@@ -483,14 +796,24 @@ function plot_FeS(F::GridPosition)
 end
 
 # ╔═╡ a956d5f8-d1af-4ce5-992a-a81dc2f89b19
-function plot_hardware(F::GridPosition; title=nothing)
+function plot_hardware(
+	F::GridPosition;
+	denergy=water_df,
+	title=nothing,
+	SAMPLER="hardware_agg",
+	NOISE="None",
+	HF_ref=water_ref_vals["HF"],
+	FCI_ref=water_ref_vals["FCI"],
+)
 	labels = [
-		"raw", "postselect", "recovery",
-		# L"\tau = -2",
-		# L"\tau = -3",
-		# L"\tau = -4",
-		# L"\tau = -5",
-		# L"\tau = -6",
+		("raw", "None")
+		("postselect", "postselect")
+		("recovery", "recovery")
+		# (L"\tau = -2", "extraferm_-2")
+		# (L"\tau = -3", "extraferm_-3")
+		# (L"\tau = -4", "extraferm_-4")
+		# (L"\tau = -5", "extraferm_-5")
+		# (L"\tau = -6", "extraferm_-6")
 	]
 	colors = [
 		C_RANDOM, C_POSTSELECT, C_RECOVERY,
@@ -502,7 +825,7 @@ function plot_hardware(F::GridPosition; title=nothing)
 	]
 	ax = Axis(
 		F,
-		xticks=(1:length(labels), labels),
+		xticks=(1:length(labels), [l[1] for l in labels]),
 		xticklabelrotation=pi/4,
 		ylabel="E (Eh)",
 	)
@@ -510,21 +833,37 @@ function plot_hardware(F::GridPosition; title=nothing)
 		ax.title = title
 	end
 
-	hf = hlines!(ax, water_ref_vals["HF"], label="HF", linestyle=:dash)
-	fci = hlines!(ax, water_ref_vals["FCI"], label="FCI", linestyle=:dash)
-	df = subset(
-		water_df,
-		:sampler => s -> s .== "hardware_agg",
-		:correction => c -> c .!= "extraferm_-1",
-		:correction => c -> startswith.(c, Ref("extra"))
-	)
-
-	for (i, l) in enumerate(labels)
-		scatter!(ax, [i], [df.E[i]], label=l, color=colors[i])
-		errorbars!(ax, [i], [df.E[i]], [df.E_std[i]], whiskerwidth=8, color=colors[i])
+	if !isnothing(HF_ref)
+		hf = hlines!(ax, HF_ref, label="HF", linestyle=:dash)
+	end
+	if !isnothing(FCI_ref)
+		fci = hlines!(ax, FCI_ref, label="FCI", linestyle=:dash)
+	end
+	
+	for (i, (l, k)) in enumerate(labels)
+		df = subset(
+			denergy,
+			:sampler => s -> s .== SAMPLER,
+			:noise => n -> n .== NOISE,
+			:correction => c -> c .== k,
+		)
+		scatter!(ax, [i], [df.E[1]], label=l, color=colors[i])
+		errorbars!(
+			ax, [i], [df.E[1]], [df.E_std[1]], whiskerwidth=8, color=colors[i]
+		)
 	end
 	ax
 end
+
+# ╔═╡ 4ba0fc8f-efae-4be2-8fca-29cda4a780af
+subset(FeS_df,
+	   :sampler => s -> s .== "hardware",
+	   :noise => n -> n .== "fe4s4_ibm_boston_hardware_n4000000",
+	   :correction => c -> c .== "recovery",
+)
+
+# ╔═╡ e5e544c3-e775-4ea5-9055-691789c805e0
+unique(FeS_df.sampler)
 
 # ╔═╡ ef0d6913-ab8a-4d80-81ac-1f8bc396752c
 function plot_sim_error(F::GridPosition; title=nothing)
@@ -893,6 +1232,12 @@ end
 # ╔═╡ 69cc8347-f7e1-47f9-b039-d19c2880dcd2
 d_cov_water = DataFrame(CSV.File("cov_SIMULATOR_COV.csv"))
 
+# ╔═╡ 7a80e57b-b197-4e5b-adc9-bc1dd4a0c075
+d_cov_stilbene = DataFrame(CSV.File("cov_stilbene_EF_HARDWARE.csv"))
+
+# ╔═╡ 77604821-46fb-4d33-8b94-c542dfe3084c
+d_cov_FeS = DataFrame(CSV.File("cov_Fe4S4_hardware.csv"))
+
 # ╔═╡ 491bd32d-136b-42e7-80e6-d3cd2f7796b9
 unique(d_cov_water.noise)
 
@@ -924,6 +1269,11 @@ function plot_cov(
 			:correction => c -> c .== "postselect",
 			:rot => _r -> _r .== r
 		)
+
+		if "nsamples" in names(_d)
+			_d.dcorr[_d.nsamples .< 10_000] .= NaN
+		end
+		
 		lines!(ax, _d.k, _d.dcorr, linestyle=:dash, color=WONG[r+1], label="post, R=$r")
 	end
 
@@ -938,6 +1288,7 @@ function plot_cov(
 		lines!(ax, _d.k, _d.dcorr, linestyle=:solid, color=WONG[r+1], label="rec, R=$r")
 	end
 
+	# println("VALID")
 	# for r in rots
 	# 	_d = subset(
 	# 		dcov,
@@ -958,7 +1309,8 @@ end
 # ╔═╡ 33c485b4-19dc-46a8-9314-a9fe8befd541
 begin
 	fig_cov = Figure()
-	plot_cov(fig_cov[1,1])
+	# plot_cov(fig_cov[1,1]; dcov=d_cov_stilbene, SAMPLER="sing_090_1414")
+	plot_cov(fig_cov[1,1]; dcov=d_cov_FeS)
 	fig_cov
 end
 
@@ -1067,24 +1419,37 @@ end
 # ╔═╡ 49aea5e9-c149-4eef-b5f2-593204a62508
 begin
 	function plot_fig2_new()
-		fig = Figure(size=(7.5 * 72, 7.0 * 72))
+		fig = Figure(size=(7.5 * 72, 7.5 * 72))
 		kvals = [0.0, 0.4, 0.7, 1.0]
 		
 		# WATER
 		plot_both_occs(fig[1,1]; docc=docc, ROTATION=0, title="a) Water R=0", kvals=kvals)
 		plot_both_occs(fig[1,2]; docc=docc, ROTATION=1, title="b) Water R=1", kvals=kvals)
 		ax_cov = plot_cov(fig[1,3]; title="c) Water Cov.")
-		axislegend(ax_cov, valign=:top, halign=:left, framevisible=false, padding=[0,0,0,0])
+		# axislegend(ax_cov, valign=:top, halign=:left, framevisible=false, padding=[0,0,0,0])
 		ylims!(ax_cov, -0.2, 9.0)
 
 		# STILBENE
 		plot_both_occs(fig[2,1]; docc=docc_stilbene, ROTATION=0, SAMPLER="sing_090_1414", title="d) Stilbene R=0", kvals=kvals)
 		plot_both_occs(fig[2,2]; docc=docc_stilbene, ROTATION=1, SAMPLER="sing_090_1414", title="e) Stilbene R=1", kvals=kvals)
+		plot_cov(fig[2,3]; dcov=d_cov_stilbene, SAMPLER="sing_090_1414", title="f) Stilbene Cov.")
+	
 
 		# FeS
-		plot_both_occs(fig[3,1]; docc=docc_FeS, ROTATION=0, title="f) [4Fe4S] R=0", kvals=kvals)
-		plot_both_occs(fig[3,2]; docc=docc_FeS, ROTATION=1, title="g) [4Fe4S] R=1", kvals=kvals)
-		
+		fes_occs_ax = plot_both_occs(fig[3,1]; docc=docc_FeS, ROTATION=0, title="g) [4Fe4S] R=0", kvals=kvals)
+		plot_both_occs(fig[3,2]; docc=docc_FeS, ROTATION=1, title="h) [4Fe4S] R=1", kvals=kvals)
+		fes_cov_ax = plot_cov(fig[3,3]; dcov=d_cov_FeS, title="i) [4Fe4S] Cov")
+
+		Legend(
+			fig[4,1:3],
+			[fes_occs_ax.content[1].content, fes_cov_ax],
+			orientation=:horizontal,
+			nbanks=2,
+			colgap=12,
+			framevisible=false,
+			margine=[0,0,0,0],
+			merge=true
+		)
 		save("figures/occs_new.pdf", fig)
 		fig
 	end
@@ -1262,6 +1627,43 @@ begin
 		fig
 	end
 	plot_hardware()
+end
+
+# ╔═╡ c2dd5768-c186-4076-9249-38e5b90b755f
+begin
+	fig_hardware = Figure()
+	# plot_hardware(
+	# 	fig_hardware[1,1];
+	# 	denergy=water_df,
+	# 	SAMPLER="hardware_agg",
+	# 	NOISE="None"
+	# )
+	
+	# plot_hardware(
+	# 	fig_hardware[1,1];
+	# 	denergy=new_stilbene,
+	# 	SAMPLER="sing_090_1414",
+	# 	NOISE="sing_090_1414_hardware_n1000000",
+	# 	HF_ref=subset(
+	# 		new_stilbene,
+	# 		:sampler => s -> s .== "sing_090_1414_HF"
+	# 	).E[1],
+	# 	FCI_ref=subset(
+	# 		new_stilbene,
+	# 		:sampler => s -> s .== "sing_090_1414_CAS"
+	# 	).E[1]
+	# )
+
+	plot_hardware(
+		fig_hardware[1,1];
+		denergy=FeS_df,
+		SAMPLER="hardware",
+		NOISE="fe4s4_ibm_boston_hardware_n4000000",
+		HF_ref=-326.54741547557,
+		FCI_ref=nothing
+	)
+	
+	fig_hardware
 end
 
 # ╔═╡ 6c483179-a62c-468a-bcef-02ba1cee6f51
@@ -1561,22 +1963,59 @@ end
 # First bank of figures: introduce errors and correction strategies
 begin
 	function plot_fig3()
-		fig = Figure(size=(6.5 * 72, 6 * 72))
-		ax_hw = plot_hardware(fig[1,1]; title="a) hardware")
+		fig = Figure(size=(7.5 * 72, 5 * 72))
+
+		ax_hw = plot_hardware(
+			fig[1,1];
+			denergy=water_df,
+			SAMPLER="hardware_agg",
+			NOISE="None",
+			title="a) Water"
+		)
+		
+		ax_hw_stilbene = plot_hardware(
+			fig[1,2];
+			denergy=new_stilbene,
+			SAMPLER="sing_090_1414",
+			NOISE="sing_090_1414_hardware_n1000000",
+			HF_ref=subset(
+				new_stilbene,
+				:sampler => s -> s .== "sing_090_1414_HF"
+			).E[1],
+			FCI_ref=subset(
+				new_stilbene,
+				:sampler => s -> s .== "sing_090_1414_CAS"
+			).E[1],
+			title="b) Stilbene"
+		)
+		xlims!(ax_hw_stilbene, 0, 4)
+	
+		ax_hw_FeS = plot_hardware(
+			fig[1,3];
+			denergy=FeS_df,
+			SAMPLER="hardware",
+			NOISE="fe4s4_ibm_boston_hardware_n4000000",
+			HF_ref=-326.54741547557,
+			FCI_ref=-326.54741547557 - 0.7, # From plot in chemistry beyond paper. Cannot find source
+			title="c) [4Fe4S]"
+			
+		)
+		xlims!(ax_hw_FeS, 0, 4)
+		
 		xlims!(ax_hw, 0, 4)
-		ax_reps = plot_hw_error(fig[1,2]; title="b) identity repetitions")
+		ax_reps = plot_hw_error(fig[2,1]; title="d) identity repetitions")
 		axislegend(
 			ax_reps;
 			nbanks=2,
 			framevisible=false,
-			valign=:bottom,
+			valign=:top,
 			halign=:center,
 			margin=[0,0,0,0],
 			colgap=6
 		)
 		linkyaxes!(ax_hw, ax_reps)
 		
-		ax_sim = plot_sim_error(fig[2,1]; title="c) noise models")
+		ax_sim = plot_sim_error(fig[2,2]; title="e) model noise")
 		axislegend(
 			ax_sim;
 			nbanks=2,
@@ -1586,9 +2025,10 @@ begin
 			margin=[0,0,0,0],
 			colgap=6
 		)
+		ax_sim.xlabel = "k"
 
-		S_layout = GridLayout(fig[2,2])
-		ax_S = plot_entropy(S_layout[1:2,1]; title="d) entropy")
+		S_layout = GridLayout(fig[2,3])
+		ax_S = plot_entropy(S_layout[1:2,1]; title="f) entropy")
 				Label(S_layout[1,2], rich("# CZ", font=:regular))
 		Colorbar(
 			S_layout[2, 2],
@@ -3599,6 +4039,7 @@ version = "4.1.0+0"
 # ╠═8a2ba922-6b3e-11f1-b99c-2db0261191ea
 # ╠═38d83e6f-28ba-4f88-b7fa-9714635e0e89
 # ╟─eda2bbb6-bd94-4df1-9fc5-bacb40aecef8
+# ╠═e11e6a16-95d3-4bc1-abaa-9e4eff7170c4
 # ╟─8261aee3-5488-4643-b0d8-2685a58ba466
 # ╟─51003ac4-92f2-4569-a359-6ebc2917cfde
 # ╟─779f60bf-2c8b-431a-a5d4-5b4f6d92c3ec
@@ -3607,7 +4048,20 @@ version = "4.1.0+0"
 # ╟─99808240-5331-42b8-a514-40f9908344c6
 # ╟─8b4e2c53-ca61-43c3-b896-1cfe6f4b64e4
 # ╟─38be924a-dd22-458b-bb44-53941ab8012d
+# ╟─fbe81a47-b4a6-4300-b2ba-c11b31a16d2c
 # ╠═3ae25c95-e189-403e-8ebf-0c5bc5dd1cff
+# ╠═61ef5ff5-d78e-46e5-811e-c7452928d90a
+# ╠═9a698e64-a8af-4d03-895c-5ac75ebd8af0
+# ╠═873ffbb0-ebe7-44b1-a45f-4ed11c935f41
+# ╠═2b8b6d29-7d5c-488e-975d-d36001e2717c
+# ╠═63c3629d-7d64-43ae-99c8-85e7eacb70d2
+# ╠═d95bc6cb-a555-4572-9f10-8c67172c8b49
+# ╠═dc6bdc8a-4414-485c-b3ca-9291c26381a3
+# ╠═d492fef5-406f-41b0-8f7f-4893a81fdb32
+# ╠═605319b6-8246-4ff2-9d11-7067dec39438
+# ╠═34d4b78d-6ab3-4f52-b45e-89f9e8d9928e
+# ╠═82bbab99-3fc2-4413-9c6f-41cc0daa0fc8
+# ╠═be3121d4-f4f9-4fbd-9929-85d4c6e0f802
 # ╠═09378bc1-2f2c-4b1c-bd84-c4de3a3e583a
 # ╠═6c07661f-6879-4f29-a581-3f010af92a8d
 # ╠═1eeb4bc8-063b-475d-8584-91a86886b9da
@@ -3625,6 +4079,9 @@ version = "4.1.0+0"
 # ╠═356fcb47-1da3-4de9-aed3-fecefb284683
 # ╠═6bdf23e4-35d6-4023-bdb8-c013f86286f1
 # ╠═a956d5f8-d1af-4ce5-992a-a81dc2f89b19
+# ╠═c2dd5768-c186-4076-9249-38e5b90b755f
+# ╠═4ba0fc8f-efae-4be2-8fca-29cda4a780af
+# ╠═e5e544c3-e775-4ea5-9055-691789c805e0
 # ╠═ef0d6913-ab8a-4d80-81ac-1f8bc396752c
 # ╠═ee588f57-81d2-4b14-9377-c10017fdb351
 # ╠═790f75f8-3213-4137-a200-4ac1e6f304f2
@@ -3638,6 +4095,8 @@ version = "4.1.0+0"
 # ╠═a3b8acea-a326-48f2-9b6e-7df4c3541432
 # ╠═5ce30eb7-49a2-447e-a3cb-cdf0bc1dce01
 # ╠═69cc8347-f7e1-47f9-b039-d19c2880dcd2
+# ╠═7a80e57b-b197-4e5b-adc9-bc1dd4a0c075
+# ╠═77604821-46fb-4d33-8b94-c542dfe3084c
 # ╠═491bd32d-136b-42e7-80e6-d3cd2f7796b9
 # ╠═4b79307b-7fd1-45d8-a58b-8d07a1fb7aff
 # ╠═33c485b4-19dc-46a8-9314-a9fe8befd541
