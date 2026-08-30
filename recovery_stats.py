@@ -62,21 +62,7 @@ def _guessing_game(
     # Store wins and losses depdning on occupancy
     wins = np.zeros([bitstring_matrix.shape[0], 3])
 
-    # Brute force this on a string by string basis, factorize later
-    norb = bitstring_matrix.shape[1] // 2
-    zeros_a = np.zeros([norb, norb])
-    # zeros_b = np.zeros([2*norb, 2*norb])
-    # for st, p in zip(bitstring_matrix, probabilities):
-    for st, p in zip(bitstring_matrix[:, :norb], probabilities):
-        for i, j in combinations(range(norb), 2):
-            zeros_a[i,j] += p if st[i] == st[j] else 0
-            if i != j:
-                zeros_a[j,i] += 0 if st[i] == st[j] else p
-    np.fill_diagonal(zeros_a, 1.0)
-
-    # zeros_a -= 0.5
-    # zeros_a /= 0.5
-    zeros_a[zeros_a < 0.01] = 0.01 # Epsilon-like comparison
+    pair_probs = bit_pair_probabilities(bitstring_matrix, probabilities)
 
     from tqdm import tqdm
     for j, (bitstring, freq) in tqdm(enumerate(zip(bitstring_matrix, probabilities)), total=bitstring_matrix.shape[0]):
@@ -100,7 +86,7 @@ def _guessing_game(
                 bs_corrected = _freq_bipartite_bitstring_correcting(
                     bitstring,
                     occs_array,
-                    zeros_a,
+                    pair_probs,
                     num_elec_a,
                     num_elec_b,
                     rng=rng,
@@ -129,7 +115,7 @@ def _guessing_game(
 def _freq_bipartite_bitstring_correcting(
     bit_array: np.ndarray,
     avg_occupancies: np.ndarray,
-    freq_data: np.ndarray,
+    pair_probs: tuple[np.ndarray, np.ndarray],
     hamming_right: int,
     hamming_left: int,
     rng: np.random.Generator,
@@ -182,31 +168,42 @@ def _freq_bipartite_bitstring_correcting(
     # Democracy is SLOW
     for i in range(partition_size):
         if bit_array[i]:
-            probs_left_vote[i] *= _p_flip_vote(freq_data, i, 0, bit_array[:partition_size])
+            probs_left_vote[i] *= _p_flip_vote(pair_probs[0], i, 0, bit_array[:partition_size])
             # probs_left_vote[i] *= _p_flip_vote(freq_data, i, 0, bit_array)
         else:
-            probs_left_vote[i] *= _p_flip_vote(freq_data, i, 1, bit_array[:partition_size])
+            probs_left_vote[i] *= _p_flip_vote(pair_probs[0], i, 1, bit_array[:partition_size])
             # probs_left_vote[i] *= _p_flip_vote(freq_data, i, 1, bit_array)
 
         if bit_array[i + partition_size]:
-            probs_right_vote[i] *= _p_flip_vote(freq_data, i, 0, bit_array[partition_size:])
+            probs_right_vote[i] *= _p_flip_vote(pair_probs[1], i, 0, bit_array[partition_size:])
             # probs_right_vote[i] *= _p_flip_vote(freq_data, i, 0, bit_array)
         else:
-            probs_right_vote[i] *= _p_flip_vote(freq_data, i, 1, bit_array[partition_size:])
+            probs_right_vote[i] *= _p_flip_vote(pair_probs[1], i, 1, bit_array[partition_size:])
             # probs_right_vote[i] *= _p_flip_vote(freq_data, i, 1, bit_array)
     probs_left_vote = np.minimum(1, np.maximum(0, probs_left_vote))
     probs_right_vote = np.minimum(1, np.maximum(0, probs_right_vote))
 
 
+    probs_vote = np.concatenate([probs_left_vote * probs_left, probs_right_vote * probs_right])
     probs_vote = np.concatenate([probs_left_vote, probs_right_vote])
     if np.argmax(probs_vote) != guess:
         print(np.argmax(probs_vote), "should be", guess)
         import matplotlib.pyplot as plt
-        plt.bar(range(2*len(probs_left)), np.concatenate([probs_left_vote, probs_right_vote]))
-        plt.scatter([guess], [0], c="red")
-        plt.show()
+        fig, (ax1, ax2, ax3, ax4) = plt.subplots(4, 1)
+        # plt.bar(range(2*len(probs_left)), np.concatenate([probs_left_vote, probs_right_vote]))
+        ax1.scatter(range(avg_occupancies.size), avg_occupancies)
+        ax1.scatter([guess], [0], c="red")
 
-        breakpoint()
+        ax2.bar(range(2*len(probs_left)), probs_vote)
+        ax2.scatter([guess], [0], c="red")
+
+        ax3.bar(range(2*len(probs_left)), np.concatenate([probs_left, probs_right]))
+        ax3.scatter([guess], [0], c="red")
+
+        ax4.bar(range(2*len(probs_left)), np.concatenate([probs_left * probs_left_vote, probs_right * probs_right_vote]))
+        ax4.scatter([guess], [0], c="red")
+        plt.show()
+        # breakpoint()
         1
 
     probs_left *= probs_left_vote
@@ -300,26 +297,93 @@ def _freq_bipartite_bitstring_correcting(
 
     return bit_array
 
-def _p_flip_vote(freq, i, target, bit_array):
-    votes = 1.0
-    for j, b in enumerate(bit_array):
-        if target == b: # Give value in upper triangle
-            if i < j:
-                votes *= freq[i, j]
-                print(freq[i, j])
-            else:
-                votes *= freq[j, i]
-                print(freq[j, i])
-        else: # Give value in lower triangle
-            if i < j:
-                votes *= freq[j, i]
-                print(freq[j, i])
-            else:
-                votes *= freq[i, j]
-                print(freq[i, j])
 
-    # Let's try to rationalize this.
-    # For a single vote, if freq = 0.5 we say don't flip.
-    print(i, "-->", votes)
+def bit_pair_probabilities(bit_array: np.ndarray, freq: np.ndarray, min=0.01) -> tuple[np.ndarray, np.ndarray]:
+    nbits = bit_array.shape[1] // 2
+    freq_left = np.zeros([2, 2, nbits, nbits])
+    freq_right = np.zeros([2, 2, nbits, nbits])
+
+    # Calculate outcomes
+    # Probably a better way to store these
+    # 00
+    # 01
+    # 10
+    # 11
+    for bits, f in zip(bit_array, freq):
+        for i, j in combinations(range(nbits), 2):
+            freq_left[int(bits[i]), int(bits[j]), i, j] += f
+            freq_left[int(bits[i]), int(bits[j]), j, i] += f
+            freq_right[int(bits[i + nbits]), int(bits[j + nbits]), i, j] += f
+            freq_right[int(bits[i + nbits]), int(bits[j + nbits]), j, i] += f
+
+    # Normalize on the avg. occs
+    avg_occs = np.average(bit_array, weights=freq, axis=0)
+    for i, j in combinations(range(nbits), 2):
+        pa = avg_occs[i]
+        pb = avg_occs[j]
+
+        pa_00 = np.maximum((1-pa) * (1-pb), min)
+        freq_left[0, 0, i, j] /= pa_00
+        freq_left[0, 0, j, i] /= pa_00
+
+        pa_01 = np.maximum((1-pa) * pb, min)
+        freq_left[0, 1, i, j] /= pa_01
+        freq_left[0, 1, j, i] /= pa_01
+
+        pa_10 = np.maximum(pa * (1-pb), min)
+        freq_left[1, 0, i, j] /= pa_10
+        freq_left[1, 0, j, i] /= pa_10
+
+        pa_11 = np.maximum(pa * pb, min)
+        freq_left[1, 1, i, j] /= pa_11
+        freq_left[1, 1, j, i] /= pa_11
+
+        # Now do the right side
+        pa = avg_occs[i + nbits]
+        pb = avg_occs[j + nbits]
+        pa_00 = np.maximum((1-pa) * (1-pb), min)
+        freq_right[0, 0, i, j] /= pa_00
+        freq_right[0, 0, j, i] /= pa_00
+
+        pa_01 = np.maximum((1-pa) * pb, min)
+        freq_right[0, 1, i, j] /= pa_01
+        freq_right[0, 1, j, i] /= pa_01
+
+        pa_10 = np.maximum(pa * (1-pb), min)
+        freq_right[1, 0, i, j] /= pa_10
+        freq_right[1, 0, j, i] /= pa_10
+
+        pa_11 = np.maximum(pa * pb, min)
+        freq_right[1, 1, i, j] /= pa_11
+        freq_right[1, 1, j, i] /= pa_11
+
+    freq_left[freq_left < min] = min
+    freq_right[freq_right < min] = min
+
+    np.fill_diagonal(freq_left[0,0,:,:], 1.0)
+    np.fill_diagonal(freq_left[0,1,:,:], 1.0)
+    np.fill_diagonal(freq_left[1,0,:,:], 1.0)
+    np.fill_diagonal(freq_left[1,1,:,:], 1.0)
+
+    np.fill_diagonal(freq_right[0,0,:,:], 1.0)
+    np.fill_diagonal(freq_right[0,1,:,:], 1.0)
+    np.fill_diagonal(freq_right[1,0,:,:], 1.0)
+    np.fill_diagonal(freq_right[1,1,:,:], 1.0)
+
+    # scale = 0.5
+    # freq_left *= scale
+    # freq_right *= scale
+
+    return freq_left, freq_right
+
+def _p_flip_vote(pair_freq, i, target, bit_array):
+    votes = 1.0
+    freq = pair_freq[:, :, i, :]
+    print(freq)
+    for j, b in enumerate(bit_array):
+        if i < j:
+            votes *= freq[int(target), int(b), j]
+        else:
+            votes *= freq[int(b), int(target), j]
+
     return votes
-    return votes / freq.shape[0]
