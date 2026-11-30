@@ -1,8 +1,7 @@
-from typing import Any, Sequence
+from typing import Sequence
 from copy import deepcopy
 
 import numpy as np
-import numpy.typing as npt
 from qiskit.primitives import BitArray
 
 SampleList = list[BitArray]
@@ -26,11 +25,6 @@ def normalize_k(k: NoiseFraction, samples: list) -> Sequence[float]:
     # Validate if we are given an array
     assert len(k) == len(samples)
     return k
-
-
-def randbool(*args, choices=(True, False), **kwargs):
-    """Generate random bools"""
-    return np.random.choice(choices, *args, **kwargs)
 
 
 def noise_mask(sample: BitArray, k: float):
@@ -77,30 +71,6 @@ def apply_readout_noise(
         # Repack into bit array
         sample = BitArray.from_bool_array(bools)
         samples[i] = sample
-
-    return samples
-
-
-def apply_depolarizing_noise(
-    samples: SampleList,
-    _k_vals: float,
-):
-    """Apply depolarizing noise by replacing random rows!"""
-    samples = deepcopy(samples)
-    k_vals = normalize_k(_k_vals, samples)
-
-    for i in range(len(samples)):
-        sample = samples[i]
-        k = k_vals[i]
-
-        # Stochastically round the number of shots
-        nrandom, mask = noise_mask(sample, k)
-
-        # Overwrite a selection of rows!
-        bits = sample.to_bool_array()
-        bits[mask, :] = randbool((nrandom, sample.num_bits))
-
-        samples[i] = BitArray.from_bool_array(bits)
 
     return samples
 
@@ -153,77 +123,4 @@ def apply_vaild_noise(
 
     return samples
 
-def _weighted_bit_string(nsamples, norb:int, nele: int, occ: npt.NDArray[float]):
-    idx = np.array(range(norb))
-    p = np.flip(occ / occ.sum())
 
-    samples = np.zeros((nsamples, norb), dtype=bool)
-    # Again, another VERY expensive loop
-    for i in range(nsamples):
-        occs = np.random.choice(idx, nele, p=p, replace=False)
-        samples[i, occs] = True
-
-    assert np.all(samples.sum(axis=1) == nele)
-    return samples
-
-
-
-def apply_weighted_noise(samples: SampleList, _k_vals: float, H: list[dict[str, Any]]):
-    """
-    Randomly sample based on the occupations found in H
-    """
-    norb = H["norb"]
-    nele = H["nele"]
-    occs = [o for o in H["occ_exact"]]
-    k_vals = normalize_k(_k_vals, samples)
-
-    for i in range(len(samples)):
-        sample = samples[i]
-        k = k_vals[i]
-
-        occ = occs[i]
-
-        # Stochastically round the number of shots
-        nrandom, mask = noise_mask(sample, k)
-
-        # Generate random noise
-        samples_a = _weighted_bit_string(nrandom, norb, nele[0], occ[:norb])
-        samples_b = _weighted_bit_string(nrandom, norb, nele[1], occ[norb:])
-        noisy_bits = np.concatenate([samples_a, samples_b], axis=1)
-
-        # Overwrite a selection of rows!
-        bits = sample.to_bool_array()
-        bits[mask, :] = noisy_bits
-
-        samples[i] = BitArray.from_bool_array(bits)
-
-    return samples
-
-
-def apply_flip_noise(
-    samples: SampleList,
-    _k_vals: float,
-):
-    """BitStrings get obscured by making noise
-
-    Given a noise-free bitstring x and a random bit e, compute y = (x+e)%2
-    """
-    samples = deepcopy(samples)
-    k_vals = normalize_k(_k_vals, samples)
-
-    for i in range(len(samples)):
-        sample = samples[i]
-        k = k_vals[i]
-
-        # Overwrite a selection of rows!
-        bits = sample.to_bool_array()
-        # Probabilities are inverted. If false => Masked ==> error!
-        y = bits.astype(int)
-        y += randbool(
-            (sample.num_shots, sample.num_bits), choices=(1, 0), p=(1.0 - k, k)
-        )
-        y %= 2
-
-        samples[i] = BitArray.from_bool_array(y.astype(bool))
-
-    return samples

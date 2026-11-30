@@ -2,7 +2,7 @@ import logging
 
 import ffsim
 import numpy as np
-from ffsim.states.bitstring import BitstringType
+import h5py
 from pyscf import ao2mo
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.primitives import BitArray
@@ -189,114 +189,37 @@ def make_circuit(
         circuit.measure_all()
     return circuit
 
+def make_unoptimized_circuit(
+    norb,
+    nele: int | tuple[int, int],
+    *,
+    orbital_rotation=None,
+    measure=False,
+):
+    """
+    Create a circuit which is unoptimized
+    """
+    qubits = QuantumRegister(2 * norb, name="q")
+    circuit = QuantumCircuit(qubits)
+    # Decouple with Prepaire HR then ORJW
 
-def dump_circuit(num_qubits, circuit, filename):
-    from qiskit.providers.fake_provider import GenericBackendV2
-    from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
-
-    backend = GenericBackendV2(
-        num_qubits, basis_gates=["cp", "xx_plus_yy", "p", "x", "u"]
+    circuit.append(
+        ffsim.qiskit.PrepareHartreeFockJW(norb, nele),
+        qubits,
     )
-    pass_manager = generate_preset_pass_manager(optimization_level=1, backend=backend)
-    pass_manager.pre_init = ffsim.qiskit.PRE_INIT
-    transpiled = pass_manager.run(circuit)
-    print(transpiled.count_ops())
-    with open(filename, "wb") as fd:
-        qpy.dump(transpiled, fd)
+    if orbital_rotation is not None:
+        givens = ffsim.GivensAnsatzOp.from_orbital_rotation(orbital_rotation)
+        circuit.append(ffsim.qiskit.GivensAnsatzOpJW(givens), qubits)
+    if measure:
+        circuit.measure_all()
+    return circuit
 
 
 def mask(v):
     return np.array(list(v)) == "1"
 
 
-def sample_dm(
-    norb, nela, or_list, S, bitstring_type=BitstringType.STRING, rng=None
-) -> list[list[str]]:
-    """Sample from reconstructed density matrices"""
-    dm_list = [np.einsum("pi,ri->pr", R[:, :nela], R[:, :nela]) for R in or_list]
-    for i in range(len(dm_list)):
-        dm_i = dm_list[i]
-        # avoid underflow
-        dm_i += 1e-14 * np.eye(norb)
-        dm_list[i] = dm_i
-    samples_a = [
-        ffsim.sample_slater_determinant(
-            dm,
-            norb,
-            nela,
-            shots=max(int(Si) + 1, 10),
-            bitstring_type=bitstring_type,
-            seed=rng,
-        )
-        for (dm, Si) in zip(dm_list, S)
-    ]
-    # New syntax
-    # ffsim.sample_slater( norb, occupied_orbitals, orbital_rotation, shots=10_000, seed=rng )
-    samples_b = [
-        ffsim.sample_slater_determinant(
-            dm,
-            norb,
-            nela,
-            shots=max(int(Si) + 1, 10),
-            bitstring_type=bitstring_type,
-            seed=rng,
-        )
-        for (dm, Si) in zip(dm_list, S)
-    ]
-    samples = [
-        [sa + sb for (sa, sb) in zip(samples_a[i], samples_b[i])]
-        for i in range(len(samples_a))
-    ]
-
-    return samples
-
-
-def calculate_energy_ref(H, norb, samples: list[list[str]]):
-    """Sum samples and calculate the energy
-
-    This is the reference implementation provided by Mario
-    """
-    terms = np.zeros((len(samples), 2))
-    eta = H["eta"]
-    xi = H["xi"]
-    for k in range(len(samples)):
-        bts = [
-            (np.frombuffer(s.encode(), dtype=np.uint8) - ord("0")).astype(float)
-            for s in samples[k]
-        ]
-        if k == 0:
-            vec = eta
-        else:
-            vec = xi[k - 1]
-        term_samples = [
-            sum(vec * si[:norb][::-1]) + sum(vec * si[norb:][::-1]) for si in bts
-        ]  # samples[k]]
-        term_samples = np.asarray(term_samples)
-        if k != 0:
-            term_samples = term_samples**2
-        terms[k, :] = (
-            np.mean(term_samples),
-            np.std(term_samples) ** 2 / (len(samples[k]) - 1),
-        )
-    E = np.zeros(2)
-    E[0] = H["h0e"]
-    # print("0b contribution ", H["h0e"])
-    for k in range(len(samples)):
-        if k == 0:
-            pref = 1.0
-        else:
-            pref = 0.5
-        E[0] += pref * terms[k, 0]
-        E[1] += pref * pref * terms[k, 1]
-        if k == 0:
-            pass
-            # print(
-            #     "1b contribution %.12f +/- %.12f " % (terms[k, 0], np.sqrt(terms[k, 1]))
-            # )  # ",terms[k,:])
-    E[1] = np.sqrt(E[1])
-    # print("Energy estimate %.12f +/- %.12f " % (E[0], E[1]))
-    return terms, E
-
+DO_2B = 0
 
 def _energy_BitArray(vec, sample, *, square=False):
     if sample.num_shots <= 1:
@@ -313,7 +236,7 @@ def _energy_BitArray(vec, sample, *, square=False):
     # E_std = np.std(term_samples) ** 2 / (sample.num_shots - 1)
     E_var = np.std(term_samples) ** 2  # / (sample.num_shots - 1)
     uncertanty2 = E_var / sample.num_shots
-    return E, uncertanty2
+    return (E, uncertanty2), term_samples
 
 
 def _energy_freq(vec, bits, w, counts, *, square=False):
@@ -327,14 +250,14 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
         term_samples = term_samples**2
     E = np.average(term_samples, weights=w)
 
-    # Manually implement std
+    # Manually implement var
     E_var = np.average((term_samples - E) ** 2, weights=w)
     uncertanty2 = E_var / counts
     # E_std /= (counts - 1)
-    return E, uncertanty2
+    return (E, uncertanty2), term_samples
 
 
-def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
+def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple], terms_file=None, group=""):
     # Terms provide mean and STD of data
     terms = np.zeros((len(samples), 2))
 
@@ -343,6 +266,16 @@ def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
 
     vecs = [eta] + xi
 
+    if terms_file:
+        tf = h5py.File(terms_file, "a")
+
+        # Check that group doesn't already exist. Ignore if it does
+        if group in tf:
+            tf.close()
+            tf = None
+    else:
+        tf = None
+
     for k in range(len(samples)):
         sample = samples[k]
         vec = vecs[k]
@@ -350,9 +283,14 @@ def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
         square = k != 0
 
         if isinstance(sample, BitArray):
-            terms[k, :] = _energy_BitArray(vec, sample, square=square)
+            terms[k, :], term_samples = _energy_BitArray(vec, sample, square=square)
+            if tf:
+                tf[group + f"/terms/f_{k}"] = term_samples
         elif isinstance(sample, tuple):
-            terms[k, :] = _energy_freq(vec, *sample, square=square)
+            terms[k, :], term_samples = _energy_freq(vec, *sample, square=square)
+            if tf:
+                tf[group + f"/terms/f_{k}"] = term_samples
+                tf[group + f"/terms/w_{k}"] = sample[1]
         else:
             raise Exception("Unknown sample type")
 
@@ -369,4 +307,12 @@ def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple]):
     E[1] += np.sum(0.25 * terms[1:, 1])
     E[1] = np.sqrt(E[1])
 
+    if tf:
+        tf[group + "/contributions"] = terms
+        tf[group + "/E"] = E
+        if isinstance(samples[0], BitArray):
+            tf[group + "/S"] = [n.num_shots for n in samples]
+        else:
+            tf[group + "/S"] = [n[2] for n in samples]
+        tf.close()
     return terms, E

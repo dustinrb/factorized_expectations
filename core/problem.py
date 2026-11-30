@@ -9,7 +9,7 @@ import numpy as np
 import numpy.linalg as LA
 from pyscf import scf, tools
 
-from circuits import cholesky_decomposition, extract_hamiltonian
+from core.circuits import cholesky_decomposition, extract_hamiltonian
 
 
 def scf_from_fcidump(path: str):

@@ -22,9 +22,11 @@ Typical use::
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
-from circuits import calculate_energy
+from core.circuits import calculate_energy
 from core import metrics
 
 _KEY = ("sampler", "noise", "correction", "k")
@@ -39,6 +41,7 @@ class ResultLogger:
         n_terms: int,
         shannon: bool = False,
         counts: bool = False,
+        outdir: str = ".",
     ):
         """
         Parameters
@@ -48,8 +51,11 @@ class ResultLogger:
         n_terms       Number of energy terms (sets the ``terms`` header width).
         shannon       Add a Shannon-entropy column to the cov file.
         counts        Also write ``counts{prefix}.csv`` (needs ``entropy_fn``).
+        outdir        Directory for the CSV files (created if missing).
         """
         self.prefix = prefix
+        self.outdir = Path(outdir)
+        self.outdir.mkdir(parents=True, exist_ok=True)
         self.shannon = shannon
         self.problem = None
         self.S = None
@@ -82,7 +88,7 @@ class ResultLogger:
 
     # ------------------------------------------------------------------ setup
     def _open(self, stem: str, columns: list[str]):
-        f = open(f"{stem}{self.prefix}.csv", "w")
+        f = open(self.outdir / f"{stem}{self.prefix}.csv", "w")
         print(*columns, sep=",", file=f)
         return f
 
