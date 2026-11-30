@@ -33,6 +33,7 @@ print("N orb:", norb, " N elec:", nele, " # circuits:", H["ng"] + 1)
 log = ResultLogger(args.prefix, header_norb=norb, n_terms=len(S), outdir=args.outdir)
 log.set_problem(problem, S)
 log.log_exact_occs()
+log.log_energy_reference("fe4s4_HF", system.e_hf)
 
 # ----- 1. noise-free reference
 reference = exp.cached_slater_samples(

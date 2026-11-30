@@ -67,6 +67,8 @@ if args.aer_job is not None:
 log = ResultLogger(args.prefix, header_norb=norb, n_terms=len(S), outdir=args.outdir)
 log.set_problem(problem, S)
 log.log_exact_occs()
+log.log_energy_reference("water_HF", system.e_hf)
+log.log_energy_reference("water_FCI", system.e_cas)
 
 # ----- 1. noise-free reference
 reference = sample_simulator(norb, nele, problem.or_list, S, rng=args.seed)
