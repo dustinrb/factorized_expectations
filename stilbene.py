@@ -1,10 +1,7 @@
-from recovery_stats import guessing_game
 from pathlib import Path
-from collections import defaultdict
 from itertools import product
 from datetime import datetime
 
-import ffsim
 import numpy as np
 import numpy.linalg as LA
 from pyscf import mcscf, scf
@@ -12,12 +9,9 @@ from pyscf.tools import molden
 from qiskit.primitives import BitArray
 from qiskit_ibm_runtime import QiskitRuntimeService
 
-from circuits import (
-    calculate_energy,
-    cholesky_decomposition,
-    extract_hamiltonian,
-    optimal_shot_allocation,
-)
+from circuits import optimal_shot_allocation
+from core.problem import build_problem, k_schedule
+from core.results import ResultLogger
 from noise_models import (
     apply_depolarizing_noise,
     apply_readout_noise,
@@ -25,342 +19,23 @@ from noise_models import (
 )
 from recovery import extraferm_postselect, postselect, recovery, extraferm_probs, extraferm_prob_replace
 from recovery import recover_configurations_fulqrum as frc
+from stat_recovery import recover_configurations as src
 from sampling import (
-    random_samples,
-    random_valid_samples,
     sample_slater, sample_hardware,
 )
 
 k_vals = np.linspace(0, 1, num=11)
 tau_vals = [-4, -5, -6, -7, -8, -9, -10, -11, -12]
 n_samples = 1e6
-norb = 14
-file_prefix = "_stilbene_guessing_game"
+header_norb = 14  # Largest active space; sets the occupation-file header width
+file_prefix = "_stilbene_STAT_NORM"
+file_prefix = "_stilbene_DIAMOND"
 # file_prefix = "_stilbene_CAS"
 exact_E = []
 
-# ----- read FCIDUMP and perform RHF calculation
-
-# Calculate the ideal orbital occs for each rotation
-occ_file = open(f"avg_occs{file_prefix}.csv", "w")
-print(
-    "sampler",
-    "noise",
-    "correction",
-    "k",
-    "rotation",
-    "too_small",
-    "too_big",
-    "nshots",
-    *[str(i + 1) for i in range(norb * 2)],
-    sep=",",
-    file=occ_file,
-)
-
-post_file = open(f"post_error{file_prefix}.csv", "w")
-print(
-    "sampler",
-    "noise",
-    "correction",
-    "k",
-    "rotation",
-    "error",
-    "freq",
-    sep=",",
-    file=post_file,
-)
-
-# Configure the logging file
-samples_file = open(f"noisey_samples{file_prefix}.csv", "w")
-print(
-    "sampler",
-    "noise",
-    "correction",
-    "k",
-    "actual_samples",
-    "E",
-    "E_std",
-    "body1",
-    "body2",
-    sep=",",
-    file=samples_file,
-)
-
-
-def record_occs(
-    samples: list[BitArray] | list[tuple],
-    sampler: str,
-    k: float = 0.0,
-    noise: str | None = None,
-    correction: str | None = None,
-    target_ele: int = 10,  # This should not be hardcoded :shrug:
-    print_res: bool = True,
-):
-    # NOTE: Copied from above. Make fn!!!
-    # Now let's analyze our average occs
-    for i, bits in enumerate(samples):
-        if isinstance(bits, BitArray):
-            nshots = bits.num_shots
-            freq = None
-            bits = bits.to_bool_array()
-            occs = (bits).sum(axis=0) / nshots
-
-            nele = bits.sum(axis=1)
-            too_small = (nele < target_ele).sum() / nshots
-            too_big = (nele > target_ele).sum() / nshots
-        else:
-            nshots = bits[2]
-            freq = bits[1]
-            bits = bits[0]
-            occs = (bits * freq[:, np.newaxis]).sum(axis=0)
-
-            nele = bits.sum(axis=1)
-            too_small = ((nele < target_ele) * freq).sum()
-            too_big = ((nele > target_ele) * freq).sum()
-
-        record_post_error(
-            bits,
-            nshots,
-            i,
-            freq,
-            sampler=sampler,
-            k=k,
-            noise=noise,
-            correction=correction,
-        )
-        occs = np.flip(occs)  # Flip to non-hardware order
-        print(
-            sampler,
-            noise,
-            correction,
-            k,
-            i,
-            too_small,
-            too_big,
-            nshots,
-            *occs,
-            sep=",",
-            file=occ_file,
-        )
-
-
-def record_post_error(
-    bits,
-    nshots: int,
-    rotation: int,
-    freq=None,
-    sampler=None,
-    k: float = 0.0,
-    noise: str | None = None,
-    correction: str | None = None,
-    target_ele: int = 10,  # This should not be hardcoded :shrug:
-):
-    nele = bits.sum(axis=1)
-    ele_error = nele - target_ele
-    # Best effor integer conversion lol
-    ele_error = np.rint(ele_error).astype(int)
-
-    # The weigting making this difficult lol. Not the most efficient but it should work
-    counts = defaultdict(int)
-    if freq is None:
-        for e in ele_error:
-            counts[e] += 1 / nshots
-    else:
-        for e, w in zip(ele_error, freq):
-            counts[e] += w
-
-    # assert np.abs(sum(counts.values()) - 1.0) < 1e-3
-
-    for e, w in counts.items():
-        print(
-            sampler,
-            noise,
-            correction,
-            k,
-            rotation,
-            e,
-            w,
-            sep=",",
-            file=post_file,
-        )
-
-
-def record_energy(
-    samples: list[BitArray] | list[tuple],
-    sampler: str,
-    k: float = 0.0,
-    noise: str | None = None,
-    correction: str | None = None,
-    print_res: bool = True,
-):
-    """
-    Given a set of samples, calculate the energy and record to the CSV file
-    """
-    terms, E = calculate_energy(H, norb, samples)
-    body_1 = terms[0, 0]
-    body_2 = terms[1:, 0].sum()
-
-    # Get number of samples
-    if isinstance(samples[0], BitArray):
-        nsamples = np.sum([s.num_shots for s in samples])
-    else:
-        nsamples = np.sum([s[2] for s in samples])
-
-    record_terms(terms, nsamples, sampler, k, noise, correction)
-
-    print(
-        sampler,
-        noise,
-        correction,
-        k,
-        nsamples,
-        E[0],
-        E[1],
-        body_1,
-        body_2,
-        sep=",",
-        file=samples_file,
-        flush=True,
-    )
-
-    if print_res:
-        print(
-            f"Settings:\n  sampler: {sampler}\n  noise: {noise}\n  correction: {correction}\n  k: {k}"
-        )
-        print(f"E = {E[0]: .5f} +/- {E[1]:.5f}")
-        print("#Samples:", nsamples)
-        print("terms:")
-        print("  1-body:", body_1)
-        print("  2-body:", body_2)
-        print(flush=True)
-
-# Configure the term contribution logging
-terms_file = open(f"terms{file_prefix}.csv", "w")
-print(
-    "sampler",
-    "noise",
-    "correction",
-    "k",
-    "actual_samples",
-    *[f"t{i + 1}" for i in range(61)],
-    *[f"t{i + 1}_std" for i in range(61)],
-    sep=",",
-    file=terms_file,
-)
-
-import numpy.typing as npt
-
-def record_terms(
-    terms: npt.NDArray[np.float64],
-    nsamples: int,
-    sampler: str,
-    k: float = 0.0,
-    noise: str | None = None,
-    correction: str | None = None,
-):
-    """
-    Given a set of samples, calculate the energy and record to the CSV file
-    """
-    print(
-        sampler,
-        noise,
-        correction,
-        k,
-        nsamples,
-        *terms[:, 0],
-        *terms[:, 1],
-        sep=",",
-        file=terms_file,
-    )
-
-# Configure the term contribution logging
-COV_REFERENCE = None
-cov_file = open(f"cov{file_prefix}.csv", "w")
-print(
-    "sampler",
-    "noise",
-    "correction",
-    "k",
-    "rot",
-    "nsamples",
-    "corr",
-    "dcorr",
-    sep=",",
-    file=cov_file,
-)
-
-def record_cov(
-    samples,
-    sampler: str,
-    k: float = 0.0,
-    noise: str | None = None,
-    correction: str | None = None,
-):
-    """
-    Record deviations from the ideal correlation matrix
-    """
-    for ridx, samp in enumerate(samples):
-        ref_cov = COV_REFERENCE[ridx]
-        if isinstance(samp, BitArray):
-            cov = np.cov(samp.to_bool_array().T)
-            n_samples = samp.num_shots
-        else:
-            weights = np.rint(samp[1] * samp[2])
-            n_samples = weights.sum()
-            if n_samples > 1:
-                cov = np.cov(samp[0].T, fweights=weights)
-
-
-        if n_samples <= 1:
-            print(
-                sampler,
-                noise,
-                correction,
-                k,
-                ridx,
-                n_samples,
-                np.nan,
-                np.nan,
-                sep=",",
-                file=cov_file,
-                flush=True
-            )
-            continue
-
-        print(
-            sampler,
-            noise,
-            correction,
-            k,
-            ridx,
-            n_samples,
-            np.abs(cov).sum(),
-            np.abs(cov - ref_cov).sum(),
-            sep=",",
-            file=cov_file,
-            flush=True
-        )
-        if ridx == 0:
-            print(
-                "COV_DIFFERENCE",
-                np.abs(cov - ref_cov).sum(),
-                flush=True
-            )
-            print("NSAMPLES:", n_samples, flush=True)
-
-def record(*args, **kwargs):
-    if "k" in kwargs and isinstance(kwargs["k"], list):
-        k = kwargs["k"]
-        kwargs["k"] = k[1] - k[0]
-    record_energy(*args, **kwargs)
-    record_occs(*args, **kwargs)
-    record_cov(*args, **kwargs)
-
-
-# Create recovery functions
-def rec(s):
-    return recovery(s, H, recovery_fn=frc)
-
+# All CSV outputs are owned by the logger
+log = ResultLogger(file_prefix, header_norb=header_norb, n_terms=61)
+record = log.record
 
 angles = [
     "001",
@@ -389,6 +64,7 @@ angles = ["090", "180"]
 
 # Just enough data for the paper lol
 spin_mult = ["sing"]
+active_space = ["1010", "1414"]
 active_space = ["1414"]
 angles = ["090"]
 
@@ -438,22 +114,9 @@ for space, smult, angle in product(active_space, spin_mult, angles):
     mc.mo_coeff = mo_coeff.copy()
     mc.kernel(mo_coeff=mo_coeff)
 
-    print(
-        sampler_name + "_CAS",
-        None,
-        None,
-        0.0,
-        0.0,
-        mc.e_tot,
-        0.0,
-        0.0,
-        0.0,
-        sep=",",
-        file=samples_file,
-        flush=True,
-    )
-    H = extract_hamiltonian(mf, active_space=active_orbs)
-    H = cholesky_decomposition(H, 1000, 1e-5)
+    log.log_energy_reference(sampler_name + "_CAS", mc.e_tot)
+    problem = build_problem(mf, active_space=active_orbs)
+    H, norb, nele, or_list = problem.H, problem.norb, problem.nele, problem.or_list
 
     # L = H['h2e']
     # A = H['h0e']
@@ -463,14 +126,8 @@ for space, smult, angle in product(active_space, spin_mult, angles):
     # e, fcivec = fci.direct_spin1.kernel(T, V, H['norb'], H['nele'], verbose=5)
     # print(e+A)
 
-    norb = H["norb"]
-    nele = H["nele"]
-    H["occ_exact"] = []
-    or_list = [H["U0"]] + H["Ug"]
-    or_list = [LA.inv(R) for R in or_list]
-    base_occs = [list(range(nele[0])), list(range(nele[1]))]
-    H["or_list"] = or_list
-    H["base_occs"] = base_occs
+    k_vals_new = k_schedule(norb, k_vals)
+    print("k =", k_vals_new)
 
     print(f"Angle: {angle}")
     print("N orb:", norb)
@@ -483,25 +140,8 @@ for space, smult, angle in product(active_space, spin_mult, angles):
 
     print(len(S))
 
-    for i, R in enumerate(or_list):
-        rdm1 = ffsim.slater_determinant_rdms(norb, base_occs, orbital_rotation=R)
-
-        # Return only the real portion of the diagonal
-        occs = np.concatenate([np.diag(rdm1[0]), np.diag(rdm1[1])])
-        H["occ_exact"].append(occs)  # Flip to put in qubit ordering. Save for later
-        print(
-            sampler_name + "_exact",
-            None,
-            None,
-            int(angle),
-            i,
-            0.0,
-            0.0,
-            0.0,
-            *occs,
-            sep=",",
-            file=occ_file,
-        )
+    log.set_problem(problem, S)
+    log.log_exact_occs(sampler=sampler_name + "_exact", k=int(angle))
 
     # Create noise models
     noise_models = [
@@ -530,69 +170,86 @@ for space, smult, angle in product(active_space, spin_mult, angles):
         np.savez(cache_file, *[s.to_bool_array() for s in true_samples], S=S, sample_time=sample_time.total_seconds())
 
     # Calculate a reference covariance
-    COV_REFERENCE = []
-    for samp in true_samples:
-        # Generate the A and B matrix
-        bits = samp.to_bool_array()
-        COV_REFERENCE.append(np.cov(bits.T))
-    print(guessing_game(true_samples, H))
-    exit()
-
+    log.set_reference(true_samples)
 
     # Record the HF energy
-    print(
-        sampler_name + "_HF",
-        None,
-        None,
-        0.0,
-        0.0,
-        energy,
-        0.0,
-        0.0,
-        0.0,
-        sep=",",
-        file=samples_file,
-        flush=True,
-    )
+    log.log_energy_reference(sampler_name + "_HF", energy)
 
     # Handle hardware job. For now, let's just do one.
     if sampler_name == "sing_090_1414":
         service = QiskitRuntimeService()
         backend = service.backend("ibm_boston")
-        job_name = sampler_name + f"_hardware_n{int(n_samples)}"
-        hardware_samples = sample_hardware(
-            job_name,
-            norb,
-            nele,
-            or_list,
-            S,
-            backend=backend,
-        )
-        record(
-            hardware_samples,
-            sampler=sampler_name,
-            noise=job_name,
-            k=0.0,
-        )
-        post_samples = postselect(hardware_samples, H)
-        record(
-            post_samples,
-            sampler=sampler_name,
-            noise=job_name,
-            correction="postselect",
-            k=0.0,
-        )
-        rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
-        record(
-            rec_samples,
-            sampler=sampler_name,
-            noise=job_name,
-            correction="recovery",
-            k=0.0,
-        )
+        job_names = [
+            # f"_hardware_n{int(n_samples)}",
+            f"_hardware_diamond_n{int(n_samples)}",
+            f"_hardware_brick_{int(n_samples)}"
+        ]
+        job_opts = [
+            # dict(),
+            dict(ffsim_pre_init=True, dynamical_decoupling=True),
+            dict(ffsim_pre_init=False, dynamical_decoupling=False),
+        ]
+        # job_name = sampler_name + f"_hardware_n{int(n_samples)}"
+        for job_name, sample_opts in zip(job_names, job_opts):
+            try:
+                hardware_samples = sample_hardware(
+                    job_name,
+                    norb,
+                    nele,
+                    or_list,
+                    S,
+                    backend=backend,
+                    **sample_opts
+                )
+            except Exception as e:
+                print(e)
+                continue
+
+            record(
+                hardware_samples,
+                sampler=sampler_name,
+                noise=job_name,
+                k=0.0,
+            )
+            post_samples = postselect(hardware_samples, H)
+            record(
+                post_samples,
+                sampler=sampler_name,
+                noise=job_name,
+                correction="postselect",
+                k=0.0,
+            )
+            rec_samples = recovery(hardware_samples, H, recovery_fn=frc)
+            record(
+                rec_samples,
+                sampler=sampler_name,
+                noise=job_name,
+                correction="recovery",
+                k=0.0,
+            )
+
+            # rec_samples = recovery(hardware_samples, H, recovery_fn=src)
+            # record(
+            #     rec_samples,
+            #     sampler=sampler_name,
+            #     noise=job_name,
+            #     correction="stat_recovery",
+            #     k=0.0,
+            # )
+    exit() # DEBUG
 
     for noise, noise_fn in noise_models:
-        for k in k_vals:
+        for k in k_vals_new:
+            if noise is None:
+                if k == 0.0:
+                    record(
+                        true_samples,
+                        sampler=sampler_name,
+                        noise=noise,
+                        k=k,
+                    )
+                continue
+
             noisy_samples = noise_fn(true_samples, k)
             record(
                 noisy_samples,
@@ -601,7 +258,8 @@ for space, smult, angle in product(active_space, spin_mult, angles):
                 k=k,
             )
 
-            if noise is None:
+
+            if noise == "valid":
                 continue
 
             # Postselection
@@ -625,9 +283,19 @@ for space, smult, angle in product(active_space, spin_mult, angles):
                 k=k,
             )
 
+            rec_samples = recovery(noisy_samples, H, recovery_fn=src)
+            record(
+                rec_samples,
+                sampler=sampler_name,
+                correction="stat_recovery",
+                noise=noise,
+                k=k,
+            )
+
             # ExtraFerm
-            # num_trajectories = [None, 50, 100, 200, 1000]
+            num_trajectories = [None, 50, 100, 200, 1000]
             num_trajectories = [None]
+            num_trajectories = [] # Disable extraferm
             for n_traj in num_trajectories:
                 # Skip the 14,14 orbitals. Too costly!
                 if norb !=14 and n_traj is not None:
