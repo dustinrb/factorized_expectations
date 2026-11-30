@@ -2,7 +2,7 @@
 
 Each loader returns a :class:`System`: the double-factorized :class:`~core.problem.Problem`
 plus the reference energies needed by the plots. Input files are looked up in
-``data_dir`` (default: the current directory).
+``data_dir`` (the repository's ``data/`` by default, see the scripts' ``--data-dir``).
 
 =========  ======================  ===========  ====================================
 System     Active space            Input        Notes
@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from pyscf import mcscf, scf
+from pyscf import fci, mcscf, scf
 from pyscf.tools import molden
 
 from core.problem import Problem, build_problem, scf_from_fcidump
@@ -33,28 +33,29 @@ class System:
     problem: Problem
     mf: object
     e_hf: float  # RHF energy of the (active-space) reference state
-    e_cas: float | None = None  # CASCI reference, where available
+    e_cas: float | None = None  # exact energy within the active space (FCI/CASCI), if affordable
 
 
-def water(data_dir: str | Path = ".", fcidump: str = "water_STO-3G.FCIDUMP") -> System:
+def water(data_dir: str | Path = "data", fcidump: str = "water_STO-3G.FCIDUMP") -> System:
     mf = scf_from_fcidump(str(Path(data_dir) / fcidump))
     problem = build_problem(mf, mo_coeff=mf.mo_coeff)
-    return System("water", problem, mf, mf.e_tot)
+    e_fci = fci.FCI(mf).kernel()[0]  # exact ground state (7 orbitals: instantaneous)
+    return System("water", problem, mf, mf.e_tot, e_fci)
 
 
-def fe4s4(data_dir: str | Path = ".", fcidump: str = "fe4s4") -> System:
+def fe4s4(data_dir: str | Path = "data", fcidump: str = "fe4s4") -> System:
     mf = scf_from_fcidump(str(Path(data_dir) / fcidump))
     problem = build_problem(mf, mo_coeff=mf.mo_coeff)
     return System("fe4s4", problem, mf, mf.e_tot)
 
 
 def stilbene(
-    data_dir: str | Path = ".",
+    data_dir: str | Path = "data",
     *,
     angle: str = "090",
     spin: str = "sing",
     space: str = "1414",
-    molden_dir: str = "stilbene/Stilbene1414/CAS_Orbs",
+    molden_dir: str = "stilbene",
 ) -> System:
     """Stilbene at a given torsion angle using frozen CASSCF orbitals from a molden file."""
     active_orbs = range(41, 55) if space == "1414" else range(43, 53)

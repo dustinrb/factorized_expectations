@@ -206,14 +206,18 @@ def parse_args(description: str, *, n_samples: float, prefix: str, extra=None):
                    help="total shot budget for the reference samples (default: %(default).0e)")
     p.add_argument("--prefix", default=prefix, help="suffix of the output CSV names")
     p.add_argument("--outdir", default="results", help="directory for the CSV files")
-    p.add_argument("--data-dir", default=".", help="directory holding the molecular inputs")
+    p.add_argument("--data-dir", default="data", help="directory holding the molecular inputs")
     p.add_argument("--cache-dir", default="cache", help="directory for cached bitstrings")
     p.add_argument("--no-hardware", action="store_true",
                    help="skip the QPU job (needs IBM credentials or a cached job id)")
-    p.add_argument("--seed", type=int, default=0, help="seed for the simulated samplers")
+    p.add_argument("--seed", type=int, default=0,
+                   help="seed for the simulated samplers and the injected noise")
     if extra is not None:
         extra(p)
-    return p.parse_args()
+    args = p.parse_args()
+    # The noise models draw from NumPy's global generator
+    np.random.seed(args.seed)
+    return args
 
 
 def get_backend(name: str = "ibm_boston"):

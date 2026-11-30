@@ -1,5 +1,6 @@
 __pycache__
 *FCIDUMP
+!data/*FCIDUMP
 *.id
 
 # Local-only results, caches and scratch (kept on disk, not synced)
@@ -10,3 +11,6 @@ __pycache__
 *_DELETE*
 SIMUlATOR_BACKUP/
 !gate_counts.csv
+
+# Local copy of the Fe4S4 integrals (the tracked copy lives in data/)
+/fe4s4

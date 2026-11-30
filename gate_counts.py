@@ -9,7 +9,8 @@ Reads the transpiled circuits back from the IBM jobs recorded in ``<job name>.id
 ``variant`` is ``brick`` (conservatively optimized: only zero-angle Givens rotations
 removed) or ``diamond`` (aggressively optimized: merged diamond layout).
 
-Needs IBM credentials with access to the jobs. Usage:  python gate_counts.py
+Needs IBM credentials with access to the jobs.
+Usage:  python gate_counts.py [outdir]     (default outdir: results)
 """
 
 import csv
@@ -69,6 +70,10 @@ def write_table(rows, path="circuit_summary.tex"):
 
 
 if __name__ == "__main__":
+    import sys
+
+    outdir = Path(sys.argv[1] if len(sys.argv) > 1 else "results")
+    outdir.mkdir(parents=True, exist_ok=True)
     service = QiskitRuntimeService()
     cols = ["sys", "variant", "rot", "nshots", "nqubit", "2q_depth", "2q_ops"]
     rows = []
@@ -76,8 +81,8 @@ if __name__ == "__main__":
         for rot, shots, nq, depth, ops in circuit_stats(service, job_name):
             rows.append(dict(zip(cols, [system, variant, rot, shots, nq, depth, ops])))
 
-    with open("gate_counts.csv", "w", newline="") as f:
+    with open(outdir / "gate_counts.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         w.writerows(rows)
-    write_table(rows)
+    write_table(rows, outdir / "circuit_summary.tex")
