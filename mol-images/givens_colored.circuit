@@ -1,0 +1,733 @@
+{
+  "record_type": "psiquantum.circuit",
+  "title": "",
+  "copyright": "Copyright © 2026. All rights reserved.",
+  "record_format": 3,
+  "modified": "2026-10-26T19:59:59.191Z",
+  "root": {
+    "id": "__ROOT__",
+    "type": "__ROOT__",
+    "input_registers": "*",
+    "children": [
+      {
+        "id": "r1",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r2",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r3",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r4",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r5",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r6",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r7",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r8",
+        "type": "register",
+        "label": "",
+        "style": {
+          "rail_state": "free",
+          "rail_height": 12
+        }
+      },
+      {
+        "id": "r9",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r10",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r11",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r12",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r13",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r14",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "id": "r15",
+        "type": "register",
+        "label": "| \\textbf{0} \\rangle",
+        "style": {
+          "rail_height": 22
+        }
+      },
+      {
+        "input_registers": "r1,r2,r3,r4,r5",
+        "gate_type": "x",
+        "type": "gate",
+        "id": "gate6"
+      },
+      {
+        "input_registers": "r9,r10,r11,r12,r13",
+        "gate_type": "x",
+        "type": "gate",
+        "id": "gate8"
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r1,r2",
+        "type": "routine",
+        "id": "routine26",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r3,r4",
+        "type": "routine",
+        "id": "routine23",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r5,r6",
+        "type": "routine",
+        "id": "routine12",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r9,r10",
+        "type": "routine",
+        "id": "routine34",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r11,r12",
+        "type": "routine",
+        "id": "routine35",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r13,r14",
+        "type": "routine",
+        "id": "routine36",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r2,r3",
+        "type": "routine",
+        "id": "routine21",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r4,r5",
+        "type": "routine",
+        "id": "routine13",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r6,r7",
+        "type": "routine",
+        "id": "routine14",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r10,r11",
+        "type": "routine",
+        "id": "routine38",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r12,r13",
+        "type": "routine",
+        "id": "routine39",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r14,r15",
+        "type": "routine",
+        "id": "routine40",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r1,r2",
+        "type": "routine",
+        "id": "routine22",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r3,r4",
+        "type": "routine",
+        "id": "routine20",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r5,r6",
+        "type": "routine",
+        "id": "routine16",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r9,r10",
+        "type": "routine",
+        "id": "routine41",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r11,r12",
+        "type": "routine",
+        "id": "routine42",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r13,r14",
+        "type": "routine",
+        "id": "routine43",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r2,r3",
+        "type": "routine",
+        "id": "routine24",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r4,r5",
+        "type": "routine",
+        "id": "routine18",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r6,r7",
+        "type": "routine",
+        "id": "routine27",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r10,r11",
+        "type": "routine",
+        "id": "routine44",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r12,r13",
+        "type": "routine",
+        "id": "routine45",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r14,r15",
+        "type": "routine",
+        "id": "routine46",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r1,r2",
+        "type": "routine",
+        "id": "routine19",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r3,r4",
+        "type": "routine",
+        "id": "routine15",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r5,r6",
+        "type": "routine",
+        "id": "routine28",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r9,r10",
+        "type": "routine",
+        "id": "routine47",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r11,r12",
+        "type": "routine",
+        "id": "routine48",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r13,r14",
+        "type": "routine",
+        "id": "routine49",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r2,r3",
+        "type": "routine",
+        "id": "routine17",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r4,r5",
+        "type": "routine",
+        "id": "routine29",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r6,r7",
+        "type": "routine",
+        "id": "routine30",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r10,r11",
+        "type": "routine",
+        "id": "routine50",
+        "tags": [
+          "yellow"
+        ]
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r12,r13",
+        "type": "routine",
+        "id": "routine51",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r14,r15",
+        "type": "routine",
+        "id": "routine52",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r1,r2",
+        "type": "routine",
+        "id": "routine32",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r3,r4",
+        "type": "routine",
+        "id": "routine33",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r5,r6",
+        "type": "routine",
+        "id": "routine56",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r9,r10",
+        "type": "routine",
+        "id": "routine53",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r11,r12",
+        "type": "routine",
+        "id": "routine54",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "name": "routine",
+        "label": "",
+        "input_registers": "r13,r14",
+        "type": "routine",
+        "id": "routine55",
+        "tags": [
+          "blue"
+        ],
+        "style": {
+          "box_el": {
+            "stroke": {
+              "border_style": "dashed"
+            }
+          }
+        }
+      },
+      {
+        "input_registers": "r1,r2,r3,r4,r5,r6,r7",
+        "gate_type": "measurement",
+        "type": "gate",
+        "id": "gate7"
+      },
+      {
+        "input_registers": "r9,r10,r11,r12,r13,r14,r15",
+        "gate_type": "measurement",
+        "type": "gate",
+        "id": "gate10"
+      }
+    ]
+  }
+}
