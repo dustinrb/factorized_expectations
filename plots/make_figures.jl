@@ -58,16 +58,17 @@ const FONTS = (;
     bold_italic = pick_font("CMU Serif Bold Italic", "TeX Gyre Heros Makie Bold Italic"),
 )
 
-set_theme!(Theme(
-    fontsize = 10,
-    fonts = FONTS,
+make_theme(fontsize, fonts) = Theme(
+    fontsize = fontsize,
+    fonts = fonts,
     Axis = (
         xtickalign = 1, ytickalign = 1, xticksize = 4, yticksize = 4,
         titlealign = :left, spinewidth = 1.0, xtickwidth = 1.0, ytickwidth = 1.0,
     ),
     Legend = (rowgap = -6, colgap = -6),
     markersize = 8,
-))
+)
+set_theme!(make_theme(10, FONTS))
 
 # ----------------------------------------------------------------------------------
 # Data
@@ -309,8 +310,8 @@ function fig2_interpolation(water_terms, e_gs)
         end
     end
     # Region markers of the paper: (a) below E_ref but variational, (b) non-variational
-    text!(ax, 0.125, 0.07, text = L"(a)", align = (:center, :center))
-    text!(ax, 0.112, 0.022, text = L"(b)", align = (:center, :center))
+    text!(ax, 0.124, 0.0685, text = L"(a)", align = (:center, :center))
+    text!(ax, 0.1145, 0.020, text = L"(b)", align = (:center, :center))
     Colorbar(fig[1, 2], surf, label = L"E(\nu_1, \nu_2) - E_{ref}\ [E_h]", tellheight = false,
              tickformat = "{: .1f}")
     colgap!(fig.layout, 8)
@@ -371,7 +372,7 @@ function fig3_compilation(water_df, water_terms, gate_counts, e_gs; norb = 7)
 
     Label(fig[1, 0], text = L"E - E_{ref}~[E_h]", rotation = π / 2, tellheight = false)
     Label(fig[2, 0], text = L"E_{1,2} - E_{1,2~ref}~[E_h]", rotation = π / 2, tellheight = false)
-    Label(fig[3, 0], text = "2-qubit gates", rotation = π / 2, tellheight = false)
+    Label(fig[3, 0], text = "CZ gates", rotation = π / 2, tellheight = false)
     Label(fig[1, 0], text = "a)", tellwidth = true, tellheight = false, halign = :left, valign = :top, font = :bold)
     Label(fig[3, 0], text = "b)", tellwidth = true, tellheight = false, halign = :left, valign = :top, font = :bold)
 
@@ -413,7 +414,15 @@ function plot_energies!(ax, df; sampler = "simulated", noise = "readout", max_k 
     end
 end
 
-function models(water_df, stilbene_df, fes_df)
+# The SI figures are set in a sans-serif font with plain-text labels, as in the paper
+const SANS_THEME = make_theme(8, (; regular = "TeX Gyre Heros Makie", bold = "TeX Gyre Heros Makie Bold",
+                                   italic = "TeX Gyre Heros Makie Italic", bold_italic = "TeX Gyre Heros Makie Bold Italic"))
+const E_LABEL = rich("E − E", subscript("HF", font = :italic), " (Eh)")
+
+models(args...) = with_theme(() -> _models(args...), SANS_THEME)
+term_analysis(args...) = with_theme(() -> _term_analysis(args...), SANS_THEME)
+
+function _models(water_df, stilbene_df, fes_df)
     fig = Figure(size = (7.5 * 72, 6 * 72))
     panels = [
         ("a) water (10e,7o)", water_df, "simulated", 0.4),
@@ -422,9 +431,9 @@ function models(water_df, stilbene_df, fes_df)
     ]
     first_axis = nothing
     for (col, (title, df, sampler, inset_k)) in enumerate(panels)
-        ax = Axis(fig[1, col], title = title, xlabel = L"k", ylabel = L"E - E_{ref}~[E_h]")
+        ax = Axis(fig[1, col], title = title, xlabel = L"k", ylabel = E_LABEL)
         plot_energies!(ax, df; sampler)
-        inset = Axis(fig[2, col], xlabel = L"k", ylabel = L"E - E_{ref}~[E_h]")
+        inset = Axis(fig[2, col], xlabel = L"k", ylabel = E_LABEL)
         plot_energies!(inset, df; sampler, max_k = inset_k)
         inset.width = Relative(0.8)
         zoom_lines!(inset, ax)
@@ -456,7 +465,7 @@ function plot_terms_k!(F, terms; title = nothing)
     return ax
 end
 
-function term_analysis(water_terms, stilbene_terms, fes_terms)
+function _term_analysis(water_terms, stilbene_terms, fes_terms)
     fig = Figure(size = (7.5 * 72, 4.0 * 72))
     plot_terms_k!(fig[1, 1], subset(water_terms, :sampler => s -> s .== "simulated"); title = "a) water errors")
     plot_terms_k!(fig[1, 2], stilbene_terms; title = "b) stilbene errors")
