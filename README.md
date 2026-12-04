@@ -11,7 +11,7 @@ post-selection and configuration recovery.
 |---|---|
 | `water.py`, `stilbene.py`, `fe4s4.py` | one script per molecule; each writes CSVs to `results/` |
 | `gate_counts.py` | two-qubit gate counts of the QPU circuits (SI table) |
-| `plots/make_figures.jl` | Julia script that builds all figures from `results/` |
+| `plots/make_figures.jl` | Julia script that builds all figures from `data/` (or any results directory) |
 | `core/` | library: `problem` (Hamiltonian and rotations), `systems` (molecules), `experiment` (noise sweeps, hardware jobs), `results` (CSV logging), `metrics`, plus `circuits`, `sampling`, `noise_models`, `recovery` |
 | `data/` | molecular inputs (FCIDUMP / molden) |
 | `slurm/water_aer.slurm` | cluster job array for the circuit-noise simulations |
@@ -31,7 +31,7 @@ Run everything from the repository root.
 python water.py --no-hardware --no-aer   # model-noise data only (minutes)
 python stilbene.py --no-hardware
 python fe4s4.py --no-hardware
-julia --project=plots plots/make_figures.jl results figures
+julia --project=plots plots/make_figures.jl data figures
 ```
 
 `--n-samples` sets the shot budget (paper: 1e6 for water and stilbene, 1e7 for [4Fe-4S]

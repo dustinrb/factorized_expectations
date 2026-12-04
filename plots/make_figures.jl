@@ -19,7 +19,7 @@ using DataFrames
 using LaTeXStrings
 using MakieExtra: zoom_lines!
 
-const RESULTS = length(ARGS) >= 1 ? ARGS[1] : "results"
+const RESULTS = length(ARGS) >= 1 ? ARGS[1] : "data"
 const FIGURES = length(ARGS) >= 2 ? ARGS[2] : "figures"
 mkpath(FIGURES)
 

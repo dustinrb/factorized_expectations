@@ -14,3 +14,4 @@ SIMUlATOR_BACKUP/
 
 # Local copy of the Fe4S4 integrals (the tracked copy lives in data/)
 /fe4s4
+!data/*.csv
