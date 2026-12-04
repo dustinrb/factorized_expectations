@@ -11,8 +11,8 @@ Usage:  python fe4s4.py [--no-hardware] [--n-samples 1e7] [--outdir results]
 
 import numpy as np
 
-from core.circuits import optimal_shot_allocation
 from core import experiment as exp
+from core.circuits import optimal_shot_allocation
 from core.problem import k_schedule
 from core.results import ResultLogger
 from core.systems import fe4s4
@@ -26,7 +26,9 @@ problem = system.problem
 H, norb, nele = problem.H, problem.norb, problem.nele
 k_vals = k_schedule(norb, np.linspace(0, 1, num=11))
 
-S, info = optimal_shot_allocation(H, target_precision=None, target_samples=args.n_samples)
+S, info = optimal_shot_allocation(
+    H, target_precision=None, target_samples=args.n_samples
+)
 print("N orb:", norb, " N elec:", nele, " # circuits:", H["ng"] + 1)
 
 # ----- outputs
@@ -44,11 +46,20 @@ log.record(reference, sampler="simulated_ref")
 
 # ----- 2. hardware (smaller shot budget than the reference)
 if not args.no_hardware:
-    S_hw, _ = optimal_shot_allocation(H, target_precision=None, target_samples=HARDWARE_SHOTS)
+    S_hw, _ = optimal_shot_allocation(
+        H, target_precision=None, target_samples=HARDWARE_SHOTS
+    )
     job = f"fe4s4_ibm_boston_hardware_diamond_n{HARDWARE_SHOTS}"
     exp.run_hardware(
-        log, problem, job, S_hw, exp.get_backend(),
-        sampler="hardware", noise=job, ffsim_pre_init=True, dynamical_decoupling=True,
+        log,
+        problem,
+        job,
+        S_hw,
+        exp.get_backend(),
+        sampler="hardware",
+        noise=job,
+        ffsim_pre_init=True,
+        dynamical_decoupling=True,
     )
 
 # ----- 3. model noise

@@ -9,13 +9,13 @@ Runs
 Usage:  python stilbene.py [--no-hardware] [--n-samples 1e6] [--outdir results]
 """
 
-from core.circuits import optimal_shot_allocation
+import numpy as np
+
 from core import experiment as exp
+from core.circuits import optimal_shot_allocation
 from core.problem import k_schedule
 from core.results import ResultLogger
 from core.systems import stilbene
-
-import numpy as np
 
 SAMPLER = "sing_090_1414"
 args = exp.parse_args(__doc__, n_samples=1e6, prefix="_stilbene")
@@ -26,7 +26,9 @@ problem = system.problem
 H, norb, nele = problem.H, problem.norb, problem.nele
 k_vals = k_schedule(norb, np.linspace(0, 1, num=11))
 
-S, info = optimal_shot_allocation(H, target_precision=None, target_samples=args.n_samples)
+S, info = optimal_shot_allocation(
+    H, target_precision=None, target_samples=args.n_samples
+)
 print("N orb:", norb, " N elec:", nele, " # circuits:", H["ng"] + 1)
 
 # ----- outputs (reference energies go in the same file as the estimates)
@@ -38,16 +40,26 @@ log.log_exact_occs(sampler=SAMPLER + "_exact", k=90)
 
 # ----- 1. noise-free reference
 reference = exp.cached_slater_samples(
-    f"{args.cache_dir}/{SAMPLER}_n{int(args.n_samples)}.npz", norb, nele, problem.or_list, S
+    f"{args.cache_dir}/{SAMPLER}_n{int(args.n_samples)}.npz",
+    norb,
+    nele,
+    problem.or_list,
+    S,
 )
 log.set_reference(reference)
 
 # ----- 2. hardware
 if not args.no_hardware:
     exp.run_hardware(
-        log, problem, f"_hardware_diamond_n{int(args.n_samples)}", S, exp.get_backend(),
-        sampler=SAMPLER, noise=f"_hardware_diamond_n{int(args.n_samples)}",
-        ffsim_pre_init=True, dynamical_decoupling=True,
+        log,
+        problem,
+        f"_hardware_diamond_n{int(args.n_samples)}",
+        S,
+        exp.get_backend(),
+        sampler=SAMPLER,
+        noise=f"_hardware_diamond_n{int(args.n_samples)}",
+        ffsim_pre_init=True,
+        dynamical_decoupling=True,
     )
 
 # ----- 3. model noise

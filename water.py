@@ -18,27 +18,36 @@ First run with hardware enabled submits the QPU job and stops; run again after i
 
 import numpy as np
 
-from core.circuits import optimal_shot_allocation, recompute_hf_energy
 from core import experiment as exp
+from core.circuits import optimal_shot_allocation, recompute_hf_energy
 from core.problem import k_schedule
 from core.results import ResultLogger
-from core.systems import water
 from core.sampling import sample_simulator
+from core.systems import water
 
 AER_K = np.linspace(0.0, 0.15, 16)  # depolarizing strength per CZ gate
 
 
 def _extra_args(p):
-    p.add_argument("--no-aer", action="store_true",
-                   help="skip the circuit-level noise sweep (slow: 3 compilations x 16 noise levels)")
-    p.add_argument("--aer-job", type=int, metavar="N",
-                   help="only simulate case N of the Aer sweep and cache it, then exit "
-                        "(for cluster job arrays; cases are numbered 0..%d)"
-                        % (len(exp.aer_cases(AER_K)) - 1))
+    p.add_argument(
+        "--no-aer",
+        action="store_true",
+        help="skip the circuit-level noise sweep (slow: 3 compilations x 16 noise levels)",
+    )
+    p.add_argument(
+        "--aer-job",
+        type=int,
+        metavar="N",
+        help="only simulate case N of the Aer sweep and cache it, then exit "
+        "(for cluster job arrays; cases are numbered 0..%d)"
+        % (len(exp.aer_cases(AER_K)) - 1),
+    )
 
 
 args = exp.parse_args(
-    __doc__, n_samples=1e6, prefix="_water",
+    __doc__,
+    n_samples=1e6,
+    prefix="_water",
     extra=_extra_args,
 )
 
@@ -50,11 +59,16 @@ k_vals = k_schedule(norb, np.linspace(0, 1, num=11))
 
 # Sanity check: the factorized Hamiltonian reproduces the HF energy
 print("HF energy (RHF):                 %.12f" % system.e_hf)
-print("HF energy (factorized, mcd=T):   %.12f" % recompute_hf_energy(H, system.mf, mcd=True))
+print(
+    "HF energy (factorized, mcd=T):   %.12f"
+    % recompute_hf_energy(H, system.mf, mcd=True)
+)
 print("# circuits:", H["ng"] + 1)
 
 # ----- shot allocation over the Hamiltonian terms
-S, info = optimal_shot_allocation(H, target_precision=None, target_samples=args.n_samples)
+S, info = optimal_shot_allocation(
+    H, target_precision=None, target_samples=args.n_samples
+)
 
 # ----- cluster mode: simulate a single Aer case and cache it
 if args.aer_job is not None:
@@ -78,9 +92,15 @@ log.record(reference, sampler="sampler_high")
 # ----- 2. hardware
 if not args.no_hardware:
     exp.run_hardware(
-        log, problem, f"water_10e-5_diamond_n{args.n_samples}", S, exp.get_backend(),
-        sampler="hardware_agg_diamond", noise=None,
-        ffsim_pre_init=True, dynamical_decoupling=True,
+        log,
+        problem,
+        f"water_10e-5_diamond_n{args.n_samples}",
+        S,
+        exp.get_backend(),
+        sampler="hardware_agg_diamond",
+        noise=None,
+        ffsim_pre_init=True,
+        dynamical_decoupling=True,
     )
 
 # ----- 3. model noise

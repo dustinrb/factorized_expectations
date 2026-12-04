@@ -1,14 +1,15 @@
 import logging
 
 import ffsim
-import numpy as np
 import h5py
+import numpy as np
 from pyscf import ao2mo
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.primitives import BitArray
 from scipy import linalg as LA
 
 log = logging.getLogger(__name__)
+
 
 def extract_hamiltonian(mf_as, *, active_space=None):
     if active_space is None:
@@ -189,6 +190,7 @@ def make_circuit(
         circuit.measure_all()
     return circuit
 
+
 def make_unoptimized_circuit(
     norb,
     nele: int | tuple[int, int],
@@ -220,6 +222,7 @@ def mask(v):
 
 
 DO_2B = 0
+
 
 def _energy_BitArray(vec, sample, *, square=False):
     if sample.num_shots <= 1:
@@ -257,7 +260,9 @@ def _energy_freq(vec, bits, w, counts, *, square=False):
     return (E, uncertanty2), term_samples
 
 
-def calculate_energy(H, _norb, samples: list[BitArray] | list[tuple], terms_file=None, group=""):
+def calculate_energy(
+    H, _norb, samples: list[BitArray] | list[tuple], terms_file=None, group=""
+):
     # Terms provide mean and STD of data
     terms = np.zeros((len(samples), 2))
 

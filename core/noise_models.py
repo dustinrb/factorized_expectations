@@ -1,4 +1,4 @@
-from typing import Sequence
+from collections.abc import Sequence
 from copy import deepcopy
 
 import numpy as np
@@ -6,6 +6,7 @@ from qiskit.primitives import BitArray
 
 SampleList = list[BitArray]
 NoiseFraction = float | Sequence[float]
+
 
 # def copy_and_trim(old_samples: BitArray | list[BitArray], k: float=1.0) -> ilst[BitArray]:
 #     """
@@ -20,7 +21,7 @@ NoiseFraction = float | Sequence[float]
 def normalize_k(k: NoiseFraction, samples: list) -> Sequence[float]:
     """Creates a proper noise factore matrix"""
     if isinstance(k, (int, float)):
-        return [k]*len(samples)
+        return [k] * len(samples)
 
     # Validate if we are given an array
     assert len(k) == len(samples)
@@ -34,13 +35,11 @@ def noise_mask(sample: BitArray, k: float):
     nrandom = np.ceil(nrandom) if np.random.rand() < k else np.floor(nrandom)
     nrandom = int(np.rint(nrandom))
     assert nrandom <= sample.num_shots
-    assert (k != 1.0) or (nrandom == sample.num_shots), f"k==1 but we keep {nrandom}/{sample.num_shots}"
-
-    mask = np.random.choice(
-        range(0, sample.num_shots),
-        nrandom,
-        replace=False
+    assert (k != 1.0) or (nrandom == sample.num_shots), (
+        f"k==1 but we keep {nrandom}/{sample.num_shots}"
     )
+
+    mask = np.random.choice(range(sample.num_shots), nrandom, replace=False)
     return nrandom, mask
 
 
@@ -122,5 +121,3 @@ def apply_vaild_noise(
         samples[i] = BitArray.from_bool_array(bits)
 
     return samples
-
-

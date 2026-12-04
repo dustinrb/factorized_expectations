@@ -8,7 +8,7 @@ water = gto.M(
     """,
     basis="STO-3G",
     charge=0,
-    symmetry=False
+    symmetry=False,
 )
 
 mf = scf.RHF(water)

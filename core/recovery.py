@@ -1,7 +1,7 @@
 """Methods for recovering signal from the noise!"""
 
+from collections.abc import Sequence
 from copy import deepcopy
-from typing import Sequence
 
 import numpy as np
 from qiskit.primitives import BitArray
@@ -104,5 +104,3 @@ def recovery(samples, H, *, recovery_fn=recover_configurations):
         samples[i] = (rec_bits, rec_probs, samples[i].num_shots)
 
     return samples
-
-

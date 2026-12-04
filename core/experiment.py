@@ -37,7 +37,9 @@ def corrections(H, names=(None, "postselect", "recovery")):
     table = {
         None: lambda s: s,
         "postselect": lambda s: _recovery.postselect(s, H),
-        "recovery": lambda s: _recovery.recovery(s, H, recovery_fn=default_recovery_fn()),
+        "recovery": lambda s: _recovery.recovery(
+            s, H, recovery_fn=default_recovery_fn()
+        ),
     }
     return [(n, table[n]) for n in names]
 
@@ -84,7 +86,9 @@ def noise_sweep(log, problem, samples, sampler, k_vals, *, noise=("readout", "va
     cors = corrections(problem.H)
 
     for rec_name, rec_fn in cors:
-        log.record(rec_fn(samples), sampler=sampler, correction=rec_name, noise=None, k=0.0)
+        log.record(
+            rec_fn(samples), sampler=sampler, correction=rec_name, noise=None, k=0.0
+        )
 
     for name in noise:
         for k in k_vals:
@@ -92,7 +96,9 @@ def noise_sweep(log, problem, samples, sampler, k_vals, *, noise=("readout", "va
             for rec_name, rec_fn in cors:
                 if name == "valid" and rec_name is not None:
                     continue
-                log.record(rec_fn(noisy), sampler=sampler, correction=rec_name, noise=name, k=k)
+                log.record(
+                    rec_fn(noisy), sampler=sampler, correction=rec_name, noise=name, k=k
+                )
 
 
 def run_hardware(log, problem, job_name, S, backend, *, sampler, noise, **options):
@@ -103,18 +109,28 @@ def run_hardware(log, problem, job_name, S, backend, *, sampler, noise, **option
     """
     try:
         raw = sample_hardware(
-            job_name, problem.norb, problem.nele, problem.or_list, S, backend=backend, **options
+            job_name,
+            problem.norb,
+            problem.nele,
+            problem.or_list,
+            S,
+            backend=backend,
+            **options,
         )
     except JobNotFinished:
         # First call submits the job and records its id in ``<job_name>.id``
-        print(f"Hardware job {job_name} submitted. Re-run this script once it has finished.")
+        print(
+            f"Hardware job {job_name} submitted. Re-run this script once it has finished."
+        )
         return None
     except Exception as e:  # missing credentials, unfinished or failed job
         print(f"Skipping hardware job {job_name}: {e}")
         return None
 
     for rec_name, rec_fn in corrections(problem.H):
-        log.record(rec_fn(raw), sampler=sampler, noise=noise, correction=rec_name, k=0.0)
+        log.record(
+            rec_fn(raw), sampler=sampler, noise=noise, correction=rec_name, k=0.0
+        )
     return raw
 
 
@@ -152,7 +168,9 @@ def _aer_cache_path(cache_dir, sampler, k):
     return Path(cache_dir) / f"aer_dep_{sampler}_k{k:.4f}.npz"
 
 
-def sample_aer_case(problem, S, sampler, k, *, cache_dir="cache", compilations=COMPILATIONS):
+def sample_aer_case(
+    problem, S, sampler, k, *, cache_dir="cache", compilations=COMPILATIONS
+):
     """Sample one compilation at one noise strength, or load it from the cache.
 
     Each case is independent, so the sweep can be spread over a cluster job array
@@ -170,15 +188,22 @@ def sample_aer_case(problem, S, sampler, k, *, cache_dir="cache", compilations=C
 
     backend = AerSimulator(noise_model=aer_depolarizing_model(k))
     samples = sample_hardware(
-        "SIMULATED", problem.norb, problem.nele, problem.or_list, S,
-        backend=backend, **compilations[sampler],
+        "SIMULATED",
+        problem.norb,
+        problem.nele,
+        problem.or_list,
+        S,
+        backend=backend,
+        **compilations[sampler],
     )
     cache.parent.mkdir(parents=True, exist_ok=True)
     np.savez(cache, *[s.to_bool_array() for s in samples], S=S)
     return samples
 
 
-def aer_noise_sweep(log, problem, S, k_vals, *, cache_dir="cache", compilations=COMPILATIONS):
+def aer_noise_sweep(
+    log, problem, S, k_vals, *, cache_dir="cache", compilations=COMPILATIONS
+):
     """Record every compilation strategy under depolarizing noise ``k`` (Aer simulator).
 
     Samples missing from ``cache_dir`` are simulated here (slow); on a cluster, fill the
@@ -190,8 +215,13 @@ def aer_noise_sweep(log, problem, S, k_vals, *, cache_dir="cache", compilations=
             problem, S, sampler, k, cache_dir=cache_dir, compilations=compilations
         )
         for rec_name, rec_fn in cors:
-            log.record(rec_fn(samples), sampler=sampler, noise="sim_dep",
-                       correction=rec_name, k=k)
+            log.record(
+                rec_fn(samples),
+                sampler=sampler,
+                noise="sim_dep",
+                correction=rec_name,
+                k=k,
+            )
 
 
 # ------------------------------------------------------------------------------- CLI
@@ -202,16 +232,31 @@ def parse_args(description: str, *, n_samples: float, prefix: str, extra=None):
     import argparse
 
     p = argparse.ArgumentParser(description=description)
-    p.add_argument("--n-samples", type=float, default=n_samples,
-                   help="total shot budget for the reference samples (default: %(default).0e)")
+    p.add_argument(
+        "--n-samples",
+        type=float,
+        default=n_samples,
+        help="total shot budget for the reference samples (default: %(default).0e)",
+    )
     p.add_argument("--prefix", default=prefix, help="suffix of the output CSV names")
     p.add_argument("--outdir", default="results", help="directory for the CSV files")
-    p.add_argument("--data-dir", default="data", help="directory holding the molecular inputs")
-    p.add_argument("--cache-dir", default="cache", help="directory for cached bitstrings")
-    p.add_argument("--no-hardware", action="store_true",
-                   help="skip the QPU job (needs IBM credentials or a cached job id)")
-    p.add_argument("--seed", type=int, default=0,
-                   help="seed for the simulated samplers and the injected noise")
+    p.add_argument(
+        "--data-dir", default="data", help="directory holding the molecular inputs"
+    )
+    p.add_argument(
+        "--cache-dir", default="cache", help="directory for cached bitstrings"
+    )
+    p.add_argument(
+        "--no-hardware",
+        action="store_true",
+        help="skip the QPU job (needs IBM credentials or a cached job id)",
+    )
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="seed for the simulated samplers and the injected noise",
+    )
     if extra is not None:
         extra(p)
     args = p.parse_args()

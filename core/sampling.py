@@ -1,6 +1,4 @@
 """Methods for sampling from simulated and real hardware"""
-from core.circuits import make_circuit, make_unoptimized_circuit
-from qiskit_ibm_runtime.batch import Batch
 
 from pathlib import Path
 
@@ -10,9 +8,15 @@ from qiskit.primitives import BitArray
 from qiskit.transpiler import generate_preset_pass_manager
 from qiskit_aer import AerSimulator
 from qiskit_aer.primitives import SamplerV2 as AerSampler
-from qiskit_ibm_runtime import QiskitRuntimeService, SamplerV2 as Sampler
+from qiskit_ibm_runtime import QiskitRuntimeService
+from qiskit_ibm_runtime import SamplerV2 as Sampler
+from qiskit_ibm_runtime.batch import Batch
+
+from core.circuits import make_circuit, make_unoptimized_circuit
+
 
 class JobNotFinished(Exception): ...
+
 
 def sample_simulator(
     norb,
@@ -52,15 +56,7 @@ def sample_simulator(
     return samples
 
 
-def sample_slater(
-    norb,
-    nele,
-    or_list,
-    S,
-    *,
-    rng=None,
-    default_shots=1000
-):
+def sample_slater(norb, nele, or_list, S, *, rng=None, default_shots=1000):
     if isinstance(nele, int):
         occupied_orbitals = (list(range(nele)), list(range(nele)))
     else:
@@ -69,14 +65,22 @@ def sample_slater(
     samples = []
     for i, (Si, rot) in enumerate(zip(S, or_list)):
         nshots = max(int(Si) + 1, default_shots)
-        samp = ffsim.sample_slater(norb, occupied_orbitals, rot, shots=nshots, bitstring_type=ffsim.BitstringType.BIT_ARRAY)
+        samp = ffsim.sample_slater(
+            norb,
+            occupied_orbitals,
+            rot,
+            shots=nshots,
+            bitstring_type=ffsim.BitstringType.BIT_ARRAY,
+        )
         samples.append(BitArray.from_bool_array(samp))
     return samples
 
 
 #  Disable inverse cancellation step. Keep 84 cz gates
 from contextlib import contextmanager
+
 from qiskit.transpiler.passes import InverseCancellation
+
 
 @contextmanager
 def no_inverse_cancellation():
@@ -102,7 +106,7 @@ def sample_hardware(
     DD=0,
     ffsim_pre_init=False,
     dynamical_decoupling=False,
-    disable_InverseCancellation=False
+    disable_InverseCancellation=False,
 ) -> list[BitArray]:
 
     # Get the job ID from disk
@@ -144,7 +148,9 @@ def sample_hardware(
         else:
             job = service.job(JOB_ID)
 
-            inputs = job.inputs                       # dict: {"pubs": [...], "options": {...}, "version": 2, ...}
+            inputs = (
+                job.inputs
+            )  # dict: {"pubs": [...], "options": {...}, "version": 2, ...}
             pubs = inputs["pubs"]
 
             circuits = []
@@ -153,9 +159,10 @@ def sample_hardware(
                 circ = pub.circuit if hasattr(pub, "circuit") else pub[0]
                 circuits.append(circ)
 
-
             circ_len = [c.count_ops()["cz"] for c in circuits]
-            circ_2q_depth = [c.depth(lambda inst: inst.operation.num_qubits == 2) for c in circuits]
+            circ_2q_depth = [
+                c.depth(lambda inst: inst.operation.num_qubits == 2) for c in circuits
+            ]
             print("================ JOB_NAME:", job_name)
             print("# CZ:")
             print(circ_len)
@@ -180,11 +187,13 @@ def sample_hardware(
 
         if opt_givens:
             qc_list = [
-                make_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list
+                make_circuit(norb, nele, orbital_rotation=R, measure=True)
+                for R in or_list
             ]
-        else: # Do raw decompositin of givens rotations
+        else:  # Do raw decompositin of givens rotations
             qc_list = [
-                make_unoptimized_circuit(norb, nele, orbital_rotation=R, measure=True) for R in or_list
+                make_unoptimized_circuit(norb, nele, orbital_rotation=R, measure=True)
+                for R in or_list
             ]
 
         # Check if we are running in batch mode
@@ -207,15 +216,14 @@ def sample_hardware(
         else:
             qc_list: list[qiskit.QuantumCircuit] = pm.run(qc_list)
 
-
-        print("# CZ:", [c.count_ops()['cz'] for c in qc_list])
+        print("# CZ:", [c.count_ops()["cz"] for c in qc_list])
         print("Length:", [len(c) for c in qc_list])
-#         qc_list2: list[qiskit.QuantumCircuit] = pm.run(qc_list)
-#         qc_list3: list[qiskit.QuantumCircuit] = pm.run(qc_list)
-#
-#         # Do a some compairison
-#         q12 = [(p==q,p,q) for p, q in zip(qc_list[0], qc_list2[0])]
-#         q23 = [(p==q,p,q) for p, q in zip(qc_list[0], qc_list2[0])]
+        #         qc_list2: list[qiskit.QuantumCircuit] = pm.run(qc_list)
+        #         qc_list3: list[qiskit.QuantumCircuit] = pm.run(qc_list)
+        #
+        #         # Do a some compairison
+        #         q12 = [(p==q,p,q) for p, q in zip(qc_list[0], qc_list2[0])]
+        #         q23 = [(p==q,p,q) for p, q in zip(qc_list[0], qc_list2[0])]
 
         # Do a dynamic decoupling-like procedure to extend circuite length
         if DD:
@@ -270,7 +278,9 @@ def sample_hardware(
                 f.write(job.job_id())
             print(f"Job ID: {job.job_id()}")
             print("Run again after jobs have finished.")
-            raise JobNotFinished("Jobs have been submitted! Just wait for them to finish")
+            raise JobNotFinished(
+                "Jobs have been submitted! Just wait for them to finish"
+            )
 
     # Collect BitArrays
     samples = []
@@ -279,5 +289,3 @@ def sample_hardware(
         samples.append(bitstrings)
 
     return samples
-
-

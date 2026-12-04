@@ -33,10 +33,14 @@ class System:
     problem: Problem
     mf: object
     e_hf: float  # RHF energy of the (active-space) reference state
-    e_cas: float | None = None  # exact energy within the active space (FCI/CASCI), if affordable
+    e_cas: float | None = (
+        None  # exact energy within the active space (FCI/CASCI), if affordable
+    )
 
 
-def water(data_dir: str | Path = "data", fcidump: str = "water_STO-3G.FCIDUMP") -> System:
+def water(
+    data_dir: str | Path = "data", fcidump: str = "water_STO-3G.FCIDUMP"
+) -> System:
     mf = scf_from_fcidump(str(Path(data_dir) / fcidump))
     problem = build_problem(mf, mo_coeff=mf.mo_coeff)
     e_fci = fci.FCI(mf).kernel()[0]  # exact ground state (7 orbitals: instantaneous)
