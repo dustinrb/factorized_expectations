@@ -71,3 +71,6 @@ python water.py --no-hardware         # then collect the cached samples into res
 - Output CSV columns are `sampler, noise, correction, k, ...`; correction `None` is the raw
   data, `postselect` keeps strings with the right particle number, `recovery` is configuration
   recovery.
+
+## Authorship
+The code was written by a human. Cleanup was done with the help of Claude Sonnet 5.5 (`claude-sonnet-5-5`).
