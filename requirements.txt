@@ -1,0 +1,14 @@
+# Versions the paper's data was generated and tested with (Python 3.12)
+numpy==2.5.3
+scipy==1.17.1
+h5py==3.16.0
+pyscf==2.12.1
+ffsim==0.0.84
+qiskit==2.5.2
+qiskit-aer==0.17.2
+qiskit-ibm-runtime==0.49.0
+qiskit-addon-sqd==0.12.1
+
+# Optional: fast configuration recovery (used for the paper's large systems). Without it,
+# the reference implementation in qiskit-addon-sqd is used.
+# fulqrum==0.1.0
